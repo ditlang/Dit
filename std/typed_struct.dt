@@ -1,7 +1,7 @@
 # std/typed_struct.dt — Schema-checked struct with per-field type tags (0=i32, 1=bool, 2=f64_slot, 3=handle)
 # Header: [n_fields, tags_ptr, data_ptr]
 # f0 tstruct_new(n_fields) -> handle
-f0 i>i S L1 ~ < 0 #1 #1 0 S L2 H 1 S L3 H 1 S L4 H#3 S [ 4 1 S [ + 4 #1 2 S [ + 4 #2 3 4
+f0 i>i S L1 ~ < 0 #1 #1 0 S L1 ~ > 1 #1048576 #1 1 S L2 H 1 S L3 H 1 S L4 H#3 S [ 4 1 S [ + 4 #1 2 S [ + 4 #2 3 4
 # f1 tstruct_def(ts, field_idx, tag) -> 0 (or -1 if OOB)
 f1 iii>i S L3 ] 0 ~ < 1 #0 #-1 ~ < 1 3 S [ + ] + 0 #1 1 2 #0 #-1
 # f2 tstruct_set(ts, field_idx, tag, val) -> 0 (or -1 if OOB/type mismatch)

@@ -63,9 +63,17 @@ case "$cmd" in
         usage
         ;;
     run)
-        [ "$#" -ge 1 ] || { echo "usage: ./dit run <file.dt>" >&2; exit 2; }
+        [ "$#" -ge 1 ] || { echo "usage: ./dit run <file.dt|file.dts>" >&2; exit 2; }
         ensure_bin
-        DIT="$BIN" sh "$ROOT/tools/dit-run.sh" "$1"
+        src="$1"
+        case "$src" in
+            *.dts)
+                mkdir -p "$ROOT/build"
+                python3 -B "$ROOT/tools/dit-sugar.py" "$src" > "$ROOT/build/desugared.dt"
+                src="$ROOT/build/desugared.dt"
+                ;;
+        esac
+        DIT="$BIN" sh "$ROOT/tools/dit-run.sh" "$src"
         ;;
     build)
         lib=0

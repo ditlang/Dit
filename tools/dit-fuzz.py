@@ -21,6 +21,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--fn", type=int, default=0, help="Function ID to fuzz (default: 0)")
     ap.add_argument("--iters", type=int, default=200)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--max-steps", type=int, default=5000)
     args = ap.parse_args(argv)
 
     fns = _mod.parse_program(args.file)
@@ -37,10 +38,14 @@ def main(argv: list[str]) -> int:
         else:
             inp = [rng.randint(-100000, 100000) for _ in range(arity)]
         wrapped = dict(fns)
+        target_id = args.fn
+        if target_id == 0:
+            target_id = 999
+            wrapped[target_id] = fns[0]
         arg_nodes = [("num", v) for v in inp]
-        wrapped[0] = {"params": "", "body": ("c", args.fn, arg_nodes)}
+        wrapped[0] = {"params": "", "body": ("c", target_id, arg_nodes)}
         try:
-            _mod.run_trace(wrapped, max_steps=5000, verbose=False)
+            _mod.run_trace(wrapped, max_steps=args.max_steps, verbose=False)
         except RuntimeError as e:
             traps += 1
             if traps <= 3:

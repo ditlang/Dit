@@ -60,7 +60,7 @@ def tokenize(body: str) -> list[tuple[str, object]]:
             toks.append(("op", ch))
             i += 1
             continue
-        if ch in "SW~PpH[]k":
+        if ch in "SW~PpH[]kEed":
             toks.append((ch, ch))
             i += 1
             continue
@@ -100,9 +100,9 @@ def parse_program(path: str) -> dict[int, dict]:
                 st = toks[pos[0]]
                 pos[0] += 1
                 return ("P", st[1])
-            if t in ("p", "H", "]", "k"):
+            if t in ("p", "H", "]", "k", "e", "d"):
                 return (t, parse())
-            if t in ("[", "S", "W"):
+            if t in ("[", "S", "W", "E"):
                 return (t, parse(), parse())
             if t == "L":
                 return ("L", v, parse())
@@ -150,6 +150,24 @@ def run_trace(fns: dict[int, dict], max_steps: int, verbose: bool = True) -> tup
             if verbose:
                 print(f"[{steps[0]:03d}] p -> {v}")
             return 0
+        if k == "E":
+            tag = ev(node[1], slots)
+            val = ev(node[2], slots)
+            ptr = hp[0]
+            hp[0] += 2
+            mem[ptr] = tag
+            mem[ptr + 1] = val
+            return ptr
+        if k == "e":
+            ptr = ev(node[1], slots)
+            if ptr < 0 or ptr >= hp[0]:
+                raise RuntimeError(f"TRAP exit 2: enum load OOB index {ptr} (hp={hp[0]})")
+            return mem.get(ptr, 0)
+        if k == "d":
+            ptr = ev(node[1], slots)
+            if ptr < 0 or ptr + 1 >= hp[0]:
+                raise RuntimeError(f"TRAP exit 2: enum payload OOB index {ptr + 1} (hp={hp[0]})")
+            return mem.get(ptr + 1, 0)
         if k == "H":
             n = ev(node[1], slots)
             if n < 0:

@@ -195,7 +195,7 @@ Measured on **Apple Silicon (macOS ARM64)** using [`tools/dit-bench.py`](tools/d
 
 ## Status
 
-Dit is an active **alpha (`v0.13.0-alpha`)** with **157/157 end-to-end tests passing** and backend parity **80 PASS, 0 FAIL, 4 UNSUPPORTED**. It is not yet recommended for production workloads.
+Dit is an active **alpha (`v0.13.0-alpha`)** with **157/157 end-to-end tests passing** and backend parity **84 PASS, 0 FAIL, 0 UNSUPPORTED**. It is not yet recommended for production workloads.
 
 ## License
 

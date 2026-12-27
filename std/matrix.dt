@@ -1,7 +1,7 @@
 # std/matrix.dt — 2D dynamic matrix backed by dynamic OS heap (H / [ / ])
 # Header layout (3 i32 slots): [rows, cols, data_ptr]
-# f0 mat_new(rows, cols) -> handle
-f0 ii>i S L2 * 0 1 S L3 H 2 S L4 H#3 S [ 4 0 S [ + 4 #1 1 S [ + 4 #2 3 4
+# f0 mat_new(rows, cols) -> handle (clamps negative/overflow safely)
+f0 ii>i S L2 ~ < 0 #1 #1 0 S L3 ~ < 1 #1 #1 1 S L4 > 3 / #1048576 2 S L2 ~ 4 #1 2 S L3 ~ 4 #1 3 S L5 * 2 3 S L6 H 5 S L7 H#3 S [ 7 2 S [ + 7 #1 3 S [ + 7 #2 6 7
 # f1 mat_rows(m) -> rows
 f1 i>i ] 0
 # f2 mat_cols(m) -> cols

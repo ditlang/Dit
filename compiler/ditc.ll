@@ -2,12 +2,19 @@
 @dit_mem = internal global ptr null
 @dit_cap = internal global i32 0
 @dit_hp = internal global i32 0
+@dit_mode_r = private unnamed_addr constant [2 x i8] c"r\00"
+@dit_mode_w = private unnamed_addr constant [2 x i8] c"w\00"
 declare i32 @getchar()
 declare i32 @putchar(i32)
+declare ptr @fopen(ptr, ptr)
+declare i32 @fgetc(ptr)
+declare i32 @fputc(i32, ptr)
+declare i32 @fclose(ptr)
 declare ptr @calloc(i64, i64)
 declare ptr @realloc(ptr, i64)
 declare void @exit(i32)
 declare void @llvm.trap()
+declare i64 @time(ptr)
 declare double @llvm.sqrt.f64(double)
 declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)
 declare { i32, i1 } @llvm.ssub.with.overflow.i32(i32, i32)
@@ -306,6 +313,85 @@ ld:
   %rv = load i8, ptr %p
   %ri = zext i8 %rv to i32
   ret i32 %ri
+}
+define internal void @dit_pi_rec(i32 %u) {
+  %gt = icmp uge i32 %u, 10
+  br i1 %gt, label %r, label %p
+r: %q = udiv i32 %u, 10
+  call void @dit_pi_rec(i32 %q)
+  br label %p
+p: %m = urem i32 %u, 10
+  %c = add i32 %m, 48
+  call i32 @putchar(i32 %c)
+  ret void
+}
+define internal void @dit_println(i32 %v) {
+  %neg = icmp slt i32 %v, 0
+  br i1 %neg, label %n, label %pos
+n: call i32 @putchar(i32 45)
+  %nv = sub i32 0, %v
+  br label %go
+pos: br label %go
+go: %u = phi i32 [ %nv, %n ], [ %v, %pos ]
+  call void @dit_pi_rec(i32 %u)
+  call i32 @putchar(i32 10)
+  ret void
+}
+define internal i32 @dit_time_now() {
+  %t = call i64 @time(ptr null)
+  %r = trunc i64 %t to i32
+  ret i32 %r
+}
+define internal void @dit_stream_stdin() {
+  br label %loop
+loop:
+  %c = call i32 @getchar()
+  %eof = icmp eq i32 %c, -1
+  br i1 %eof, label %done, label %put
+put:
+  call i32 @putchar(i32 %c)
+  br label %loop
+done:
+  ret void
+}
+define internal void @dit_read_file(ptr %path) {
+  %f = call ptr @fopen(ptr %path, ptr @dit_mode_r)
+  %null = icmp eq ptr %f, null
+  br i1 %null, label %done, label %loop
+loop:
+  %c = call i32 @fgetc(ptr %f)
+  %eof = icmp eq i32 %c, -1
+  br i1 %eof, label %close, label %put
+put:
+  call i32 @putchar(i32 %c)
+  br label %loop
+close:
+  call i32 @fclose(ptr %f)
+  br label %done
+done:
+  ret void
+}
+define internal void @dit_write_file(ptr %path, ptr %data, i32 %len) {
+entry:
+  %f = call ptr @fopen(ptr %path, ptr @dit_mode_w)
+  %null = icmp eq ptr %f, null
+  br i1 %null, label %done, label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i1, %put ]
+  %fin = icmp uge i32 %i, %len
+  br i1 %fin, label %close, label %put
+put:
+  %p = getelementptr i8, ptr %data, i32 %i
+  %b = load i8, ptr %p
+  %c = zext i8 %b to i32
+  call i32 @fputc(i32 %c, ptr %f)
+  %i1 = add i32 %i, 1
+  br label %loop
+close:
+  call i32 @fclose(ptr %f)
+  br label %done
+done:
+  ret void
 }
 
 define i32 @dit_f0(i32 %p0, i32 %p1, i32 %p2, i32 %p3) {

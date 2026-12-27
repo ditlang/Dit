@@ -2905,6 +2905,169 @@ cmd_llvm_exec:
 //   >= 0       -> "%t<n>"
 //   -100..-109 -> "%p<slot>"
 //   -200       -> literal in ll_last_lit
+// Parse "..." at [x19], emit alloca [len+1 x i8] + byte stores + NUL.
+// Returns x0 = temp id (or -1 on error), x1 = decoded byte len.
+llvm_emit_str_alloca:
+    stp     x29, x30, [sp, #-48]!
+    mov     x29, sp
+    stp     x25, x26, [sp, #16]
+    stp     x27, x28, [sp, #32]
+    cmp     x19, x20
+    b.ge    .Lsa_err
+    ldrb    w0, [x19], #1
+    cmp     w0, #'"'
+    b.ne    .Lsa_err
+    mov     x26, x19                // start of string contents
+    mov     w27, #0                 // decoded byte length
+.Lsa_cnt:
+    cmp     x19, x20
+    b.ge    .Lsa_err
+    ldrb    w0, [x19], #1
+    cmp     w0, #'"'
+    b.eq    .Lsa_cnt_done
+    cmp     w0, #'\\'
+    b.ne    .Lsa_cnt_inc
+    cmp     x19, x20
+    b.ge    .Lsa_err
+    add     x19, x19, #1
+.Lsa_cnt_inc:
+    add     w27, w27, #1
+    b       .Lsa_cnt
+.Lsa_cnt_done:
+    mov     x28, x19                // save cursor after closing quote
+    mov     x25, x23                // alloca temp id
+    add     x23, x23, #1
+    adrp    x0, ll_tmp_pfx@PAGE
+    add     x0, x0, ll_tmp_pfx@PAGEOFF
+    bl      emit_cstr
+    mov     x0, x25
+    bl      emit_i32_dec
+    adrp    x0, ll_alloca_1@PAGE
+    add     x0, x0, ll_alloca_1@PAGEOFF
+    bl      emit_cstr
+    add     w0, w27, #1
+    bl      emit_i32_dec
+    adrp    x0, ll_alloca_2@PAGE
+    add     x0, x0, ll_alloca_2@PAGEOFF
+    bl      emit_cstr
+    // Pass 2: store bytes
+    mov     x19, x26
+    mov     w26, #0                 // index i
+.Lsa_st:
+    ldrb    w0, [x19], #1
+    cmp     w0, #'"'
+    b.eq    .Lsa_nul
+    cmp     w0, #'\\'
+    b.ne    .Lsa_st_byte
+    ldrb    w0, [x19], #1
+    cmp     w0, #'n'
+    b.ne    .Lsa_esc_t
+    mov     w0, #10
+    b       .Lsa_st_byte
+.Lsa_esc_t:
+    cmp     w0, #'t'
+    b.ne    .Lsa_st_byte
+    mov     w0, #9
+.Lsa_st_byte:
+    sub     sp, sp, #16
+    str     w0, [sp]
+    mov     x1, x25
+    cbz     w26, .Lsa_do_st
+    mov     x1, x23
+    add     x23, x23, #1
+    str     x1, [sp, #8]
+    adrp    x0, ll_tmp_pfx@PAGE
+    add     x0, x0, ll_tmp_pfx@PAGEOFF
+    bl      emit_cstr
+    ldr     x0, [sp, #8]
+    bl      emit_i32_dec
+    adrp    x0, ll_gep_i8_1@PAGE
+    add     x0, x0, ll_gep_i8_1@PAGEOFF
+    bl      emit_cstr
+    mov     x0, x25
+    bl      emit_i32_dec
+    adrp    x0, ll_gep_i8_2@PAGE
+    add     x0, x0, ll_gep_i8_2@PAGEOFF
+    bl      emit_cstr
+    mov     w0, w26
+    bl      emit_i32_dec
+    adrp    x0, ll_nl@PAGE
+    add     x0, x0, ll_nl@PAGEOFF
+    bl      emit_cstr
+    ldr     x1, [sp, #8]
+.Lsa_do_st:
+    str     x1, [sp, #8]
+    adrp    x0, ll_st_i8_1@PAGE
+    add     x0, x0, ll_st_i8_1@PAGEOFF
+    bl      emit_cstr
+    ldr     w0, [sp]
+    bl      emit_i32_dec
+    adrp    x0, ll_st_i8_2@PAGE
+    add     x0, x0, ll_st_i8_2@PAGEOFF
+    bl      emit_cstr
+    ldr     x0, [sp, #8]
+    bl      emit_i32_dec
+    adrp    x0, ll_nl@PAGE
+    add     x0, x0, ll_nl@PAGEOFF
+    bl      emit_cstr
+    add     sp, sp, #16
+    add     w26, w26, #1
+    b       .Lsa_st
+.Lsa_nul:
+    sub     sp, sp, #16
+    mov     x1, x25
+    cbz     w26, .Lsa_do_nul
+    mov     x1, x23
+    add     x23, x23, #1
+    str     x1, [sp, #8]
+    adrp    x0, ll_tmp_pfx@PAGE
+    add     x0, x0, ll_tmp_pfx@PAGEOFF
+    bl      emit_cstr
+    ldr     x0, [sp, #8]
+    bl      emit_i32_dec
+    adrp    x0, ll_gep_i8_1@PAGE
+    add     x0, x0, ll_gep_i8_1@PAGEOFF
+    bl      emit_cstr
+    mov     x0, x25
+    bl      emit_i32_dec
+    adrp    x0, ll_gep_i8_2@PAGE
+    add     x0, x0, ll_gep_i8_2@PAGEOFF
+    bl      emit_cstr
+    mov     w0, w26
+    bl      emit_i32_dec
+    adrp    x0, ll_nl@PAGE
+    add     x0, x0, ll_nl@PAGEOFF
+    bl      emit_cstr
+    ldr     x1, [sp, #8]
+.Lsa_do_nul:
+    str     x1, [sp, #8]
+    adrp    x0, ll_st_i8_1@PAGE
+    add     x0, x0, ll_st_i8_1@PAGEOFF
+    bl      emit_cstr
+    mov     w0, #0
+    bl      emit_i32_dec
+    adrp    x0, ll_st_i8_2@PAGE
+    add     x0, x0, ll_st_i8_2@PAGEOFF
+    bl      emit_cstr
+    ldr     x0, [sp, #8]
+    bl      emit_i32_dec
+    adrp    x0, ll_nl@PAGE
+    add     x0, x0, ll_nl@PAGEOFF
+    bl      emit_cstr
+    add     sp, sp, #16
+    mov     x19, x28
+    mov     x0, x25
+    mov     x1, x27
+    b       .Lsa_ret
+.Lsa_err:
+    mov     x0, #-1
+    mov     x1, #0
+.Lsa_ret:
+    ldp     x27, x28, [sp, #32]
+    ldp     x25, x26, [sp, #16]
+    ldp     x29, x30, [sp], #48
+    ret
+
 llvm_emit_val:
     stp     x29, x30, [sp, #-16]!
     mov     x29, sp
@@ -4090,6 +4253,134 @@ llvm_emit_expr:
     b       .Lle_ret
 
 .Lle_not_print:
+    // Print i32 with newline: p <expr> -> call void @dit_println(i32 <val>)
+    cmp     w24, #'p'
+    b.ne    .Lle_not_println
+    bl      llvm_emit_expr
+    cmp     x0, #-1
+    b.eq    .Lle_ret
+    mov     x25, x0
+    adrp    x0, ll_println@PAGE
+    add     x0, x0, ll_println@PAGEOFF
+    bl      emit_cstr
+    mov     x0, x25
+    bl      llvm_emit_val
+    adrp    x0, ll_call_4@PAGE
+    add     x0, x0, ll_call_4@PAGEOFF
+    bl      emit_cstr
+    adrp    x0, ll_last_lit@PAGE
+    add     x0, x0, ll_last_lit@PAGEOFF
+    str     wzr, [x0]
+    mov     x0, #-200
+    b       .Lle_ret
+
+.Lle_not_println:
+    // Unix timestamp (seconds): T -> call i32 @dit_time_now()
+    cmp     w24, #'T'
+    b.ne    .Lle_not_time
+    mov     x26, x23
+    add     x23, x23, #1
+    adrp    x0, ll_tmp_pfx@PAGE
+    add     x0, x0, ll_tmp_pfx@PAGEOFF
+    bl      emit_cstr
+    mov     x0, x26
+    bl      emit_i32_dec
+    adrp    x0, ll_time_call@PAGE
+    add     x0, x0, ll_time_call@PAGEOFF
+    bl      emit_cstr
+    mov     x0, x26
+    b       .Lle_ret
+
+.Lle_not_time:
+    // Stream stdin -> stdout: I -> call void @dit_stream_stdin()
+    cmp     w24, #'I'
+    b.ne    .Lle_not_stream
+    adrp    x0, ll_stream_call@PAGE
+    add     x0, x0, ll_stream_call@PAGEOFF
+    bl      emit_cstr
+    adrp    x0, ll_last_lit@PAGE
+    add     x0, x0, ll_last_lit@PAGEOFF
+    str     wzr, [x0]
+    mov     x0, #-200
+    b       .Lle_ret
+
+.Lle_not_stream:
+    // Read file and print to stdout: R"<path>"
+    cmp     w24, #'R'
+    b.ne    .Lle_not_read
+    bl      llvm_emit_str_alloca
+    cmp     x0, #-1
+    b.eq    .Lle_err
+    mov     x25, x0
+    adrp    x0, ll_rf_1@PAGE
+    add     x0, x0, ll_rf_1@PAGEOFF
+    bl      emit_cstr
+    mov     x0, x25
+    bl      emit_i32_dec
+    adrp    x0, ll_rf_2@PAGE
+    add     x0, x0, ll_rf_2@PAGEOFF
+    bl      emit_cstr
+    adrp    x0, ll_last_lit@PAGE
+    add     x0, x0, ll_last_lit@PAGEOFF
+    str     wzr, [x0]
+    mov     x0, #-200
+    b       .Lle_ret
+
+.Lle_not_read:
+    // Write string literal to file: O"<path>" "<content>"
+    cmp     w24, #'O'
+    b.ne    .Lle_not_write
+    bl      llvm_emit_str_alloca
+    cmp     x0, #-1
+    b.eq    .Lle_err
+    mov     x25, x0                 // path alloca id
+    // Skip whitespace between path and content
+.Lle_ow_ws:
+    cmp     x19, x20
+    b.ge    .Lle_err
+    ldrb    w0, [x19]
+    cmp     w0, #' '
+    b.eq    .Lle_ow_skip
+    cmp     w0, #'\t'
+    b.eq    .Lle_ow_skip
+    cmp     w0, #'\n'
+    b.eq    .Lle_ow_skip
+    cmp     w0, #'\r'
+    b.ne    .Lle_ow_ws_done
+.Lle_ow_skip:
+    add     x19, x19, #1
+    b       .Lle_ow_ws
+.Lle_ow_ws_done:
+    bl      llvm_emit_str_alloca
+    cmp     x0, #-1
+    b.eq    .Lle_err
+    mov     x26, x0                 // data alloca id
+    mov     x27, x1                 // data byte len
+    adrp    x0, ll_wf_1@PAGE
+    add     x0, x0, ll_wf_1@PAGEOFF
+    bl      emit_cstr
+    mov     x0, x25
+    bl      emit_i32_dec
+    adrp    x0, ll_wf_2@PAGE
+    add     x0, x0, ll_wf_2@PAGEOFF
+    bl      emit_cstr
+    mov     x0, x26
+    bl      emit_i32_dec
+    adrp    x0, ll_wf_3@PAGE
+    add     x0, x0, ll_wf_3@PAGEOFF
+    bl      emit_cstr
+    mov     x0, x27
+    bl      emit_i32_dec
+    adrp    x0, ll_wf_4@PAGE
+    add     x0, x0, ll_wf_4@PAGEOFF
+    bl      emit_cstr
+    adrp    x0, ll_last_lit@PAGE
+    add     x0, x0, ll_last_lit@PAGEOFF
+    str     wzr, [x0]
+    mov     x0, #-200
+    b       .Lle_ret
+
+.Lle_not_write:
     // Binary op (+,-,*,/,=,<,>,!) and checked ops (+?,-?,*?,/?)
     mov     w25, #0
     ldrb    w0, [x19]
@@ -10604,9 +10895,25 @@ cg_op_cdiv7:    .asciz ":\n    mov w0, #0\n    mov w1, #0\n.Lend_cd_"
 .section __TEXT,__const
 .align 2
 .section __TEXT,__cstring,cstring_literals
-ll_header:      .asciz "; Generated by dit llvm 0.13.0-alpha\n@dit_mem = internal global ptr null\n@dit_cap = internal global i32 0\n@dit_hp = internal global i32 0\ndeclare i32 @getchar()\ndeclare i32 @putchar(i32)\ndeclare ptr @calloc(i64, i64)\ndeclare ptr @realloc(ptr, i64)\ndeclare void @exit(i32)\ndeclare void @llvm.trap()\ndeclare double @llvm.sqrt.f64(double)\ndeclare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)\ndeclare { i32, i1 } @llvm.ssub.with.overflow.i32(i32, i32)\ndeclare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)\ndefine internal void @dit_ensure(i32 %need) {\nentry:\n  %neg = icmp slt i32 %need, 0\n  %big = icmp sgt i32 %need, 1073741824\n  %bad = or i1 %neg, %big\n  br i1 %bad, label %oob, label %chk\nchk:\n  %cap = load i32, ptr @dit_cap\n  %ok = icmp ule i32 %need, %cap\n  br i1 %ok, label %ret, label %grow_init\ngrow_init:\n  %z = icmp eq i32 %cap, 0\n  %base = select i1 %z, i32 65536, i32 %cap\n  br label %gloop\ngloop:\n  %nc = phi i32 [ %base, %grow_init ], [ %nc2, %gstep ]\n  %enough = icmp uge i32 %nc, %need\n  br i1 %enough, label %alloc, label %gstep\ngstep:\n  %nc_dbl = shl i32 %nc, 1\n  %over = icmp sgt i32 %nc_dbl, 1073741824\n  %ov_neg = icmp sle i32 %nc_dbl, 0\n  %clamp = or i1 %over, %ov_neg\n  %nc2 = select i1 %clamp, i32 1073741824, i32 %nc_dbl\n  br label %gloop\nalloc:\n  %nc64 = zext i32 %nc to i64\n  %old = load ptr, ptr @dit_mem\n  %isnull = icmp eq ptr %old, null\n  br i1 %isnull, label %do_calloc, label %do_realloc\ndo_calloc:\n  %p1 = call ptr @calloc(i64 %nc64, i64 4)\n  br label %chk_ptr\ndo_realloc:\n  %bytes = shl i64 %nc64, 2\n  %p2 = call ptr @realloc(ptr %old, i64 %bytes)\n  br label %chk_ptr\nchk_ptr:\n  %np = phi ptr [ %p1, %do_calloc ], [ %p2, %do_realloc ]\n  %fail = icmp eq ptr %np, null\n  br i1 %fail, label %oob, label %done\ndone:\n  store ptr %np, ptr @dit_mem\n  store i32 %nc, ptr @dit_cap\n  br label %ret\noob:\n  call void @exit(i32 2)\n  unreachable\nret:\n  ret void\n}\ndefine internal ptr @dit_ptr(i32 %idx) alwaysinline {\nentry:\n  %cap0 = load i32, ptr @dit_cap\n  %z = icmp eq i32 %cap0, 0\n  br i1 %z, label %init, label %chk\ninit:\n  call void @dit_ensure(i32 65536)\n  br label %chk\nchk:\n  %cap = load i32, ptr @dit_cap\n  %oob = icmp uge i32 %idx, %cap\n  br i1 %oob, label %trap, label %ok\ntrap:\n  call void @exit(i32 2)\n  unreachable\nok:\n  %m = load ptr, ptr @dit_mem\n  %p = getelementptr i32, ptr %m, i32 %idx\n  ret ptr %p\n}\ndefine internal i32 @dit_alloc(i32 %n) {\nentry:\n  %neg = icmp slt i32 %n, 0\n  br i1 %neg, label %trap, label %ok\ntrap:\n  call void @exit(i32 2)\n  unreachable\nok:\n  %hp = load i32, ptr @dit_hp\n  %hp64 = zext i32 %hp to i64\n  %n64 = zext i32 %n to i64\n  %need64 = add i64 %hp64, %n64\n  %big = icmp ugt i64 %need64, 1073741824\n  br i1 %big, label %trap, label %grow\ngrow:\n  %need = trunc i64 %need64 to i32\n  call void @dit_ensure(i32 %need)\n  store i32 %need, ptr @dit_hp\n  ret i32 %hp\n}\ndefine internal void @dit_dgrow(i32 %v, i32 %cap, i32 %len, i32 %ptr) noinline cold {\nentry:\n  %zcap = icmp eq i32 %cap, 0\n  %bcap = select i1 %zcap, i32 1, i32 %cap\n  %ncap = shl i32 %bcap, 1\n  %hp = load i32, ptr @dit_hp\n  %end = add i32 %ptr, %cap\n  %attail = icmp eq i32 %end, %hp\n  br i1 %attail, label %tail, label %realloc_copy\ntail:\n  %nhp_t = add i32 %ptr, %ncap\n  call void @dit_ensure(i32 %nhp_t)\n  store i32 %nhp_t, ptr @dit_hp\n  %pc_t = call ptr @dit_ptr(i32 %v)\n  store i32 %ncap, ptr %pc_t\n  ret void\nrealloc_copy:\n  %nptr = call i32 @dit_alloc(i32 %ncap)\n  br label %loop\nloop:\n  %i = phi i32 [ 0, %realloc_copy ], [ %i1, %copy ]\n  %done = icmp uge i32 %i, %len\n  br i1 %done, label %gdone, label %copy\ncopy:\n  %si = add i32 %ptr, %i\n  %sp = call ptr @dit_ptr(i32 %si)\n  %el = load i32, ptr %sp\n  %di = add i32 %nptr, %i\n  %dp = call ptr @dit_ptr(i32 %di)\n  store i32 %el, ptr %dp\n  %i1 = add i32 %i, 1\n  br label %loop\ngdone:\n  %pc2 = call ptr @dit_ptr(i32 %v)\n  store i32 %ncap, ptr %pc2\n  %pi = add i32 %v, 2\n  %pp2 = call ptr @dit_ptr(i32 %pi)\n  store i32 %nptr, ptr %pp2\n  ret void\n}\ndefine internal void @dit_dpush(i32 %v, i32 %val) alwaysinline {\nentry:\n  %pc = call ptr @dit_ptr(i32 %v)\n  %cap = load i32, ptr %pc\n  %li = add i32 %v, 1\n  %pl = call ptr @dit_ptr(i32 %li)\n  %len = load i32, ptr %pl\n  %pi = add i32 %v, 2\n  %pp = call ptr @dit_ptr(i32 %pi)\n  %ptr = load i32, ptr %pp\n  %full = icmp uge i32 %len, %cap\n  br i1 %full, label %grow, label %store\ngrow:\n  call void @dit_dgrow(i32 %v, i32 %cap, i32 %len, i32 %ptr)\n  %pp2 = call ptr @dit_ptr(i32 %pi)\n  %nptr = load i32, ptr %pp2\n  br label %store\nstore:\n  %ap = phi i32 [ %ptr, %entry ], [ %nptr, %grow ]\n  %wi = add i32 %ap, %len\n  %wp = call ptr @dit_ptr(i32 %wi)\n  store i32 %val, ptr %wp\n  %len1 = add i32 %len, 1\n  %pl2 = call ptr @dit_ptr(i32 %li)\n  store i32 %len1, ptr %pl2\n  ret void\n}\ndefine internal i32 @dit_muldiv64(i32 %a, i32 %b, i32 %c) {\n  %z = icmp eq i32 %c, 0\n  br i1 %z, label %trap, label %ok\ntrap:\n  call void @exit(i32 2)\n  unreachable\nok:\n  %la = sext i32 %a to i64\n  %lb = sext i32 %b to i64\n  %lc = sext i32 %c to i64\n  %p = mul i64 %la, %lb\n  %q = sdiv i64 %p, %lc\n  %r = trunc i64 %q to i32\n  ret i32 %r\n}\ndefine internal i32 @dit_f64_op(i32 %op, i32 %a, i32 %b, i32 %dst) {\nentry:\n  %c0 = load i32, ptr @dit_cap\n  %z0 = icmp eq i32 %c0, 0\n  br i1 %z0, label %init, label %go\ninit:\n  call void @dit_ensure(i32 65536)\n  br label %go\ngo:\n  %is0 = icmp eq i32 %op, 0\n  br i1 %is0, label %op0, label %op1_chk\nop0:\n  %pd0 = call ptr @dit_ptr(i32 %dst)\n  %d1_0 = add i32 %dst, 1\n  %pd0b = call ptr @dit_ptr(i32 %d1_0)\n  %fv0 = sitofp i32 %a to double\n  store double %fv0, ptr %pd0, align 4\n  ret i32 0\nop1_chk:\n  %pa = call ptr @dit_ptr(i32 %a)\n  %a1 = add i32 %a, 1\n  %pab = call ptr @dit_ptr(i32 %a1)\n  %d0 = load double, ptr %pa, align 4\n  %is1 = icmp eq i32 %op, 1\n  br i1 %is1, label %op1, label %op6_chk\nop1:\n  %iv = fptosi double %d0 to i32\n  ret i32 %iv\nop6_chk:\n  %is6 = icmp eq i32 %op, 6\n  br i1 %is6, label %op6, label %bin\nop6:\n  %pd6 = call ptr @dit_ptr(i32 %dst)\n  %d1_6 = add i32 %dst, 1\n  %pd6b = call ptr @dit_ptr(i32 %d1_6)\n  %sq = call double @llvm.sqrt.f64(double %d0)\n  store double %sq, ptr %pd6, align 4\n  ret i32 0\nbin:\n  %pb = call ptr @dit_ptr(i32 %b)\n  %b1 = add i32 %b, 1\n  %pbb = call ptr @dit_ptr(i32 %b1)\n  %d1 = load double, ptr %pb, align 4\n  %is7 = icmp eq i32 %op, 7\n  br i1 %is7, label %op7, label %arith\nop7:\n  %lt = fcmp olt double %d0, %d1\n  %lti = zext i1 %lt to i32\n  ret i32 %lti\narith:\n  %pd = call ptr @dit_ptr(i32 %dst)\n  %d1_d = add i32 %dst, 1\n  %pdb = call ptr @dit_ptr(i32 %d1_d)\n  %is2 = icmp eq i32 %op, 2\n  br i1 %is2, label %op2, label %op3_chk\nop2:\n  %r2 = fadd double %d0, %d1\n  store double %r2, ptr %pd, align 4\n  ret i32 0\nop3_chk:\n  %is3 = icmp eq i32 %op, 3\n  br i1 %is3, label %op3, label %op4_chk\nop3:\n  %r3 = fsub double %d0, %d1\n  store double %r3, ptr %pd, align 4\n  ret i32 0\nop4_chk:\n  %is4 = icmp eq i32 %op, 4\n  br i1 %is4, label %op4, label %op5_chk\nop4:\n  %r4 = fmul double %d0, %d1\n  store double %r4, ptr %pd, align 4\n  ret i32 0\nop5_chk:\n  %is5 = icmp eq i32 %op, 5\n  br i1 %is5, label %op5, label %bad\nop5:\n  %r5 = fdiv double %d0, %d1\n  store double %r5, ptr %pd, align 4\n  ret i32 0\nbad:\n  call void @exit(i32 2)\n  unreachable\n}\ndefine internal i32 @dit_u8_op(i32 %op, i32 %base, i32 %off, i32 %val) {\nentry:\n  %neg = icmp slt i32 %off, 0\n  br i1 %neg, label %trap, label %chk_init\nchk_init:\n  %c0 = load i32, ptr @dit_cap\n  %z0 = icmp eq i32 %c0, 0\n  br i1 %z0, label %init, label %chk\ninit:\n  call void @dit_ensure(i32 65536)\n  br label %chk\nchk:\n  %cap = load i32, ptr @dit_cap\n  %cap64 = zext i32 %cap to i64\n  %capb = shl i64 %cap64, 2\n  %base64 = zext i32 %base to i64\n  %off64 = zext i32 %off to i64\n  %b4 = shl i64 %base64, 2\n  %idx = add i64 %b4, %off64\n  %oob = icmp uge i64 %idx, %capb\n  br i1 %oob, label %trap, label %ok\ntrap:\n  call void @exit(i32 2)\n  unreachable\nok:\n  %m = load ptr, ptr @dit_mem\n  %p = getelementptr i8, ptr %m, i64 %idx\n  %isst = icmp eq i32 %op, 0\n  br i1 %isst, label %st, label %ld\nst:\n  %vb = trunc i32 %val to i8\n  store i8 %vb, ptr %p\n  ret i32 0\nld:\n  %rv = load i8, ptr %p\n  %ri = zext i8 %rv to i32\n  ret i32 %ri\n}\n"
+ll_header:      .asciz "; Generated by dit llvm 0.13.0-alpha\n@dit_mem = internal global ptr null\n@dit_cap = internal global i32 0\n@dit_hp = internal global i32 0\n@dit_mode_r = private unnamed_addr constant [2 x i8] c\"r\\00\"\n@dit_mode_w = private unnamed_addr constant [2 x i8] c\"w\\00\"\ndeclare i32 @getchar()\ndeclare i32 @putchar(i32)\ndeclare ptr @fopen(ptr, ptr)\ndeclare i32 @fgetc(ptr)\ndeclare i32 @fputc(i32, ptr)\ndeclare i32 @fclose(ptr)\ndeclare ptr @calloc(i64, i64)\ndeclare ptr @realloc(ptr, i64)\ndeclare void @exit(i32)\ndeclare void @llvm.trap()\ndeclare i64 @time(ptr)\ndeclare double @llvm.sqrt.f64(double)\ndeclare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)\ndeclare { i32, i1 } @llvm.ssub.with.overflow.i32(i32, i32)\ndeclare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)\ndefine internal void @dit_ensure(i32 %need) {\nentry:\n  %neg = icmp slt i32 %need, 0\n  %big = icmp sgt i32 %need, 1073741824\n  %bad = or i1 %neg, %big\n  br i1 %bad, label %oob, label %chk\nchk:\n  %cap = load i32, ptr @dit_cap\n  %ok = icmp ule i32 %need, %cap\n  br i1 %ok, label %ret, label %grow_init\ngrow_init:\n  %z = icmp eq i32 %cap, 0\n  %base = select i1 %z, i32 65536, i32 %cap\n  br label %gloop\ngloop:\n  %nc = phi i32 [ %base, %grow_init ], [ %nc2, %gstep ]\n  %enough = icmp uge i32 %nc, %need\n  br i1 %enough, label %alloc, label %gstep\ngstep:\n  %nc_dbl = shl i32 %nc, 1\n  %over = icmp sgt i32 %nc_dbl, 1073741824\n  %ov_neg = icmp sle i32 %nc_dbl, 0\n  %clamp = or i1 %over, %ov_neg\n  %nc2 = select i1 %clamp, i32 1073741824, i32 %nc_dbl\n  br label %gloop\nalloc:\n  %nc64 = zext i32 %nc to i64\n  %old = load ptr, ptr @dit_mem\n  %isnull = icmp eq ptr %old, null\n  br i1 %isnull, label %do_calloc, label %do_realloc\ndo_calloc:\n  %p1 = call ptr @calloc(i64 %nc64, i64 4)\n  br label %chk_ptr\ndo_realloc:\n  %bytes = shl i64 %nc64, 2\n  %p2 = call ptr @realloc(ptr %old, i64 %bytes)\n  br label %chk_ptr\nchk_ptr:\n  %np = phi ptr [ %p1, %do_calloc ], [ %p2, %do_realloc ]\n  %fail = icmp eq ptr %np, null\n  br i1 %fail, label %oob, label %done\ndone:\n  store ptr %np, ptr @dit_mem\n  store i32 %nc, ptr @dit_cap\n  br label %ret\noob:\n  call void @exit(i32 2)\n  unreachable\nret:\n  ret void\n}\ndefine internal ptr @dit_ptr(i32 %idx) alwaysinline {\nentry:\n  %cap0 = load i32, ptr @dit_cap\n  %z = icmp eq i32 %cap0, 0\n  br i1 %z, label %init, label %chk\ninit:\n  call void @dit_ensure(i32 65536)\n  br label %chk\nchk:\n  %cap = load i32, ptr @dit_cap\n  %oob = icmp uge i32 %idx, %cap\n  br i1 %oob, label %trap, label %ok\ntrap:\n  call void @exit(i32 2)\n  unreachable\nok:\n  %m = load ptr, ptr @dit_mem\n  %p = getelementptr i32, ptr %m, i32 %idx\n  ret ptr %p\n}\ndefine internal i32 @dit_alloc(i32 %n) {\nentry:\n  %neg = icmp slt i32 %n, 0\n  br i1 %neg, label %trap, label %ok\ntrap:\n  call void @exit(i32 2)\n  unreachable\nok:\n  %hp = load i32, ptr @dit_hp\n  %hp64 = zext i32 %hp to i64\n  %n64 = zext i32 %n to i64\n  %need64 = add i64 %hp64, %n64\n  %big = icmp ugt i64 %need64, 1073741824\n  br i1 %big, label %trap, label %grow\ngrow:\n  %need = trunc i64 %need64 to i32\n  call void @dit_ensure(i32 %need)\n  store i32 %need, ptr @dit_hp\n  ret i32 %hp\n}\ndefine internal void @dit_dgrow(i32 %v, i32 %cap, i32 %len, i32 %ptr) noinline cold {\nentry:\n  %zcap = icmp eq i32 %cap, 0\n  %bcap = select i1 %zcap, i32 1, i32 %cap\n  %ncap = shl i32 %bcap, 1\n  %hp = load i32, ptr @dit_hp\n  %end = add i32 %ptr, %cap\n  %attail = icmp eq i32 %end, %hp\n  br i1 %attail, label %tail, label %realloc_copy\ntail:\n  %nhp_t = add i32 %ptr, %ncap\n  call void @dit_ensure(i32 %nhp_t)\n  store i32 %nhp_t, ptr @dit_hp\n  %pc_t = call ptr @dit_ptr(i32 %v)\n  store i32 %ncap, ptr %pc_t\n  ret void\nrealloc_copy:\n  %nptr = call i32 @dit_alloc(i32 %ncap)\n  br label %loop\nloop:\n  %i = phi i32 [ 0, %realloc_copy ], [ %i1, %copy ]\n  %done = icmp uge i32 %i, %len\n  br i1 %done, label %gdone, label %copy\ncopy:\n  %si = add i32 %ptr, %i\n  %sp = call ptr @dit_ptr(i32 %si)\n  %el = load i32, ptr %sp\n  %di = add i32 %nptr, %i\n  %dp = call ptr @dit_ptr(i32 %di)\n  store i32 %el, ptr %dp\n  %i1 = add i32 %i, 1\n  br label %loop\ngdone:\n  %pc2 = call ptr @dit_ptr(i32 %v)\n  store i32 %ncap, ptr %pc2\n  %pi = add i32 %v, 2\n  %pp2 = call ptr @dit_ptr(i32 %pi)\n  store i32 %nptr, ptr %pp2\n  ret void\n}\ndefine internal void @dit_dpush(i32 %v, i32 %val) alwaysinline {\nentry:\n  %pc = call ptr @dit_ptr(i32 %v)\n  %cap = load i32, ptr %pc\n  %li = add i32 %v, 1\n  %pl = call ptr @dit_ptr(i32 %li)\n  %len = load i32, ptr %pl\n  %pi = add i32 %v, 2\n  %pp = call ptr @dit_ptr(i32 %pi)\n  %ptr = load i32, ptr %pp\n  %full = icmp uge i32 %len, %cap\n  br i1 %full, label %grow, label %store\ngrow:\n  call void @dit_dgrow(i32 %v, i32 %cap, i32 %len, i32 %ptr)\n  %pp2 = call ptr @dit_ptr(i32 %pi)\n  %nptr = load i32, ptr %pp2\n  br label %store\nstore:\n  %ap = phi i32 [ %ptr, %entry ], [ %nptr, %grow ]\n  %wi = add i32 %ap, %len\n  %wp = call ptr @dit_ptr(i32 %wi)\n  store i32 %val, ptr %wp\n  %len1 = add i32 %len, 1\n  %pl2 = call ptr @dit_ptr(i32 %li)\n  store i32 %len1, ptr %pl2\n  ret void\n}\ndefine internal i32 @dit_muldiv64(i32 %a, i32 %b, i32 %c) {\n  %z = icmp eq i32 %c, 0\n  br i1 %z, label %trap, label %ok\ntrap:\n  call void @exit(i32 2)\n  unreachable\nok:\n  %la = sext i32 %a to i64\n  %lb = sext i32 %b to i64\n  %lc = sext i32 %c to i64\n  %p = mul i64 %la, %lb\n  %q = sdiv i64 %p, %lc\n  %r = trunc i64 %q to i32\n  ret i32 %r\n}\ndefine internal i32 @dit_f64_op(i32 %op, i32 %a, i32 %b, i32 %dst) {\nentry:\n  %c0 = load i32, ptr @dit_cap\n  %z0 = icmp eq i32 %c0, 0\n  br i1 %z0, label %init, label %go\ninit:\n  call void @dit_ensure(i32 65536)\n  br label %go\ngo:\n  %is0 = icmp eq i32 %op, 0\n  br i1 %is0, label %op0, label %op1_chk\nop0:\n  %pd0 = call ptr @dit_ptr(i32 %dst)\n  %d1_0 = add i32 %dst, 1\n  %pd0b = call ptr @dit_ptr(i32 %d1_0)\n  %fv0 = sitofp i32 %a to double\n  store double %fv0, ptr %pd0, align 4\n  ret i32 0\nop1_chk:\n  %pa = call ptr @dit_ptr(i32 %a)\n  %a1 = add i32 %a, 1\n  %pab = call ptr @dit_ptr(i32 %a1)\n  %d0 = load double, ptr %pa, align 4\n  %is1 = icmp eq i32 %op, 1\n  br i1 %is1, label %op1, label %op6_chk\nop1:\n  %iv = fptosi double %d0 to i32\n  ret i32 %iv\nop6_chk:\n  %is6 = icmp eq i32 %op, 6\n  br i1 %is6, label %op6, label %bin\nop6:\n  %pd6 = call ptr @dit_ptr(i32 %dst)\n  %d1_6 = add i32 %dst, 1\n  %pd6b = call ptr @dit_ptr(i32 %d1_6)\n  %sq = call double @llvm.sqrt.f64(double %d0)\n  store double %sq, ptr %pd6, align 4\n  ret i32 0\nbin:\n  %pb = call ptr @dit_ptr(i32 %b)\n  %b1 = add i32 %b, 1\n  %pbb = call ptr @dit_ptr(i32 %b1)\n  %d1 = load double, ptr %pb, align 4\n  %is7 = icmp eq i32 %op, 7\n  br i1 %is7, label %op7, label %arith\nop7:\n  %lt = fcmp olt double %d0, %d1\n  %lti = zext i1 %lt to i32\n  ret i32 %lti\narith:\n  %pd = call ptr @dit_ptr(i32 %dst)\n  %d1_d = add i32 %dst, 1\n  %pdb = call ptr @dit_ptr(i32 %d1_d)\n  %is2 = icmp eq i32 %op, 2\n  br i1 %is2, label %op2, label %op3_chk\nop2:\n  %r2 = fadd double %d0, %d1\n  store double %r2, ptr %pd, align 4\n  ret i32 0\nop3_chk:\n  %is3 = icmp eq i32 %op, 3\n  br i1 %is3, label %op3, label %op4_chk\nop3:\n  %r3 = fsub double %d0, %d1\n  store double %r3, ptr %pd, align 4\n  ret i32 0\nop4_chk:\n  %is4 = icmp eq i32 %op, 4\n  br i1 %is4, label %op4, label %op5_chk\nop4:\n  %r4 = fmul double %d0, %d1\n  store double %r4, ptr %pd, align 4\n  ret i32 0\nop5_chk:\n  %is5 = icmp eq i32 %op, 5\n  br i1 %is5, label %op5, label %bad\nop5:\n  %r5 = fdiv double %d0, %d1\n  store double %r5, ptr %pd, align 4\n  ret i32 0\nbad:\n  call void @exit(i32 2)\n  unreachable\n}\ndefine internal i32 @dit_u8_op(i32 %op, i32 %base, i32 %off, i32 %val) {\nentry:\n  %neg = icmp slt i32 %off, 0\n  br i1 %neg, label %trap, label %chk_init\nchk_init:\n  %c0 = load i32, ptr @dit_cap\n  %z0 = icmp eq i32 %c0, 0\n  br i1 %z0, label %init, label %chk\ninit:\n  call void @dit_ensure(i32 65536)\n  br label %chk\nchk:\n  %cap = load i32, ptr @dit_cap\n  %cap64 = zext i32 %cap to i64\n  %capb = shl i64 %cap64, 2\n  %base64 = zext i32 %base to i64\n  %off64 = zext i32 %off to i64\n  %b4 = shl i64 %base64, 2\n  %idx = add i64 %b4, %off64\n  %oob = icmp uge i64 %idx, %capb\n  br i1 %oob, label %trap, label %ok\ntrap:\n  call void @exit(i32 2)\n  unreachable\nok:\n  %m = load ptr, ptr @dit_mem\n  %p = getelementptr i8, ptr %m, i64 %idx\n  %isst = icmp eq i32 %op, 0\n  br i1 %isst, label %st, label %ld\nst:\n  %vb = trunc i32 %val to i8\n  store i8 %vb, ptr %p\n  ret i32 0\nld:\n  %rv = load i8, ptr %p\n  %ri = zext i8 %rv to i32\n  ret i32 %ri\n}\ndefine internal void @dit_pi_rec(i32 %u) {\n  %gt = icmp uge i32 %u, 10\n  br i1 %gt, label %r, label %p\nr: %q = udiv i32 %u, 10\n  call void @dit_pi_rec(i32 %q)\n  br label %p\np: %m = urem i32 %u, 10\n  %c = add i32 %m, 48\n  call i32 @putchar(i32 %c)\n  ret void\n}\ndefine internal void @dit_println(i32 %v) {\n  %neg = icmp slt i32 %v, 0\n  br i1 %neg, label %n, label %pos\nn: call i32 @putchar(i32 45)\n  %nv = sub i32 0, %v\n  br label %go\npos: br label %go\ngo: %u = phi i32 [ %nv, %n ], [ %v, %pos ]\n  call void @dit_pi_rec(i32 %u)\n  call i32 @putchar(i32 10)\n  ret void\n}\ndefine internal i32 @dit_time_now() {\n  %t = call i64 @time(ptr null)\n  %r = trunc i64 %t to i32\n  ret i32 %r\n}\ndefine internal void @dit_stream_stdin() {\n  br label %loop\nloop:\n  %c = call i32 @getchar()\n  %eof = icmp eq i32 %c, -1\n  br i1 %eof, label %done, label %put\nput:\n  call i32 @putchar(i32 %c)\n  br label %loop\ndone:\n  ret void\n}\ndefine internal void @dit_read_file(ptr %path) {\n  %f = call ptr @fopen(ptr %path, ptr @dit_mode_r)\n  %null = icmp eq ptr %f, null\n  br i1 %null, label %done, label %loop\nloop:\n  %c = call i32 @fgetc(ptr %f)\n  %eof = icmp eq i32 %c, -1\n  br i1 %eof, label %close, label %put\nput:\n  call i32 @putchar(i32 %c)\n  br label %loop\nclose:\n  call i32 @fclose(ptr %f)\n  br label %done\ndone:\n  ret void\n}\ndefine internal void @dit_write_file(ptr %path, ptr %data, i32 %len) {\nentry:\n  %f = call ptr @fopen(ptr %path, ptr @dit_mode_w)\n  %null = icmp eq ptr %f, null\n  br i1 %null, label %done, label %loop\nloop:\n  %i = phi i32 [ 0, %entry ], [ %i1, %put ]\n  %fin = icmp uge i32 %i, %len\n  br i1 %fin, label %close, label %put\nput:\n  %p = getelementptr i8, ptr %data, i32 %i\n  %b = load i8, ptr %p\n  %c = zext i8 %b to i32\n  call i32 @fputc(i32 %c, ptr %f)\n  %i1 = add i32 %i, 1\n  br label %loop\nclose:\n  call i32 @fclose(ptr %f)\n  br label %done\ndone:\n  ret void\n}\n"
 ll_getchar:     .asciz " = call i32 @getchar()\n"
 ll_putchar:     .asciz "  call i32 @putchar(i32 "
+ll_println:     .asciz "  call void @dit_println(i32 "
+ll_time_call:   .asciz " = call i32 @dit_time_now()\n"
+ll_stream_call: .asciz "  call void @dit_stream_stdin()\n"
+ll_rf_1:        .asciz "  call void @dit_read_file(ptr %t"
+ll_rf_2:        .asciz ")\n"
+ll_wf_1:        .asciz "  call void @dit_write_file(ptr %t"
+ll_wf_2:        .asciz ", ptr %t"
+ll_wf_3:        .asciz ", i32 "
+ll_wf_4:        .asciz ")\n"
+ll_alloca_1:    .asciz " = alloca ["
+ll_alloca_2:    .asciz " x i8]\n"
+ll_st_i8_1:     .asciz "  store i8 "
+ll_st_i8_2:     .asciz ", ptr %t"
+ll_gep_i8_1:    .asciz " = getelementptr i8, ptr %t"
+ll_gep_i8_2:    .asciz ", i32 "
+ll_nl:          .asciz "\n"
 ll_main_fn:     .asciz "\ndefine i32 @main() {\n  call i32 @dit_f0(i32 0, i32 0, i32 0, i32 0)\n  ret i32 0\n}\n"
 ll_bb_entry:    .asciz "entry"
 ll_we_name:     .asciz "Lwe_"
