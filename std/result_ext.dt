@@ -1,0 +1,15 @@
+# std/result_ext.dt — Ergonomic Result<i32,i32> combinators (tag 1=Ok, 0=Err; E <tag> <payload>)
+# f0 ok(val) -> E 1 val
+f0 i>i E #1 0
+# f1 err(code) -> E 0 code
+f1 i>i E #0 0
+# f2 is_ok(r) -> 1 or 0
+f2 i>i ~ = e 0 #1 #1 #0
+# f3 is_err(r) -> 1 or 0
+f3 i>i ~ = e 0 #0 #1 #0
+# f4 unwrap_or(r, fallback) -> payload if Ok, else fallback
+f4 ii>i ~ = e 0 #1 d 0 1
+# f5 unwrap_err(r, fallback) -> err code if Err, else fallback
+f5 ii>i ~ = e 0 #0 d 0 1
+# f6 result_and(r, next_r) -> next_r if r is Ok, else propagate r (like `?`)
+f6 ii>i ~ = e 0 #1 1 0

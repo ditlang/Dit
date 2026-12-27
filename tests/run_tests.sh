@@ -1222,4 +1222,42 @@ clang --target=x86_64-linux-gnu -c compiler/ditc-linux-epoll-x86_64.s -o "$TMP/e
 [ -s "$TMP/ep_a64.o" ] && [ -s "$TMP/ep_x64.o" ]
 ok "Linux AArch64 & x86_64 epoll runtimes cross-assemble cleanly (zero C)"
 
+# 95. Byte-packed string utilities (std/str_utils.dt)
+cat > "$TMP/su_test.dt" <<'EOF'
+u std/string_u8.dt +10
+u std/str_utils.dt +20
+f0 >v@i S L0 c10 #8 S L7 c13 0 #97 S L7 c13 0 #98 S L7 c13 0 #97 S L7 c13 0 #99 S p c20 0 #98 S p c21 0 #97 S p c22 0 #97 #120 S p c21 0 #120 S L1 c10 #4 S L7 c13 1 #120 S L7 c13 1 #98 p c23 0 1
+EOF
+sh tools/dit-run.sh "$TMP/su_test.dt" | tail -n 5 > "$TMP/su.out"
+printf '%s\n' 1 2 2 2 1 > "$TMP/su.exp"
+diff -u "$TMP/su.exp" "$TMP/su.out"
+ok "std/str_utils.dt find/count/replace/starts_with on byte-packed u8 strings (1,2,2,2,1)"
+
+# 96. Ergonomic Result combinators & `?`-style propagation (std/result_ext.dt)
+cat > "$TMP/re_test.dt" <<'EOF'
+u std/result_ext.dt +10
+f0 >v@i S L0 c10 #42 S L1 c11 #9 S p c12 0 S p c13 0 S p c13 1 S p c14 0 #0 S p c15 1 #0 S p c14 c16 0 c10 #99 #0 p c15 c16 1 c10 #99 #0
+EOF
+sh tools/dit-run.sh "$TMP/re_test.dt" | tail -n 7 > "$TMP/re.out"
+printf '%s\n' 1 0 1 42 9 99 9 > "$TMP/re.exp"
+diff -u "$TMP/re.exp" "$TMP/re.out"
+ok "std/result_ext.dt Result combinators & result_and propagation (1,0,1,42,9,99,9)"
+
+# 97. HTTP/HTTPS client via Dit --lib + libcurl
+sh tools/dit-ffi.sh apps/http-client/logic.dt apps/http-client/client.c "$TMP/hc_bin" -lcurl
+rc=0
+"$TMP/hc_bin" ftp://invalid.example 2>/dev/null || rc=$?
+[ "$rc" -eq 2 ]
+ok "apps/http-client links Dit --lib with libcurl TLS and validates URL scheme"
+
+# 98. Trap diagnostics (dit-trace.sh), cross-parity check, and fetch security guards
+printf '%s\n' 'f0 >v@i S L0 H#4 p ]#999999' > "$TMP/tr_oob.dt"
+rc=0
+sh tools/dit-trace.sh "$TMP/tr_oob.dt" > "$TMP/tr.out" 2>&1 || rc=$?
+[ "$rc" -eq 2 ] && grep -q 'runtime safety trap (exit 2)' "$TMP/tr.out"
+sh tools/dit-check-cross.sh | grep -q 'cross-parity ok'
+sh tools/dit-pkg.sh fetch https://example.com/r.git ../bad 2>&1 | grep -q 'invalid package name'
+sh tools/dit-pkg.sh fetch ftp://example.com/r.git good 2>&1 | grep -q 'unsupported URL scheme'
+ok "dit-trace.sh, dit-check-cross.sh, and dit-pkg.sh fetch guards pass"
+
 echo "All $pass tests passed."

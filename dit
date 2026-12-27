@@ -26,10 +26,13 @@ Packages & project (local):
   ./dit init [name]                    Create dit.toml
   ./dit list                           List std/ and examples/ modules
   ./dit add <mod> <target.dt> [+off]   Add import to a .dt file
+  ./dit fetch <git_url> <name>         Fetch remote Dit package into .dit/deps/<name>
   ./dit lock                           Write SHA-256 dit.lock
   ./dit verify                         Verify dit.lock checksums
 
 Tooling:
+  ./dit trace <file.dt>                Run with decoded trap/error diagnostics
+  ./dit check-cross                    Verify Linux AArch64/x86_64 & epoll cross-build
   ./dit cross <target> <file.dt> <out> Cross-compile via LLVM IR + clang
   ./dit ffi <mod.dt> <drv.c> <out> ... Build --lib and link with C / native libs
   ./dit mono <file.dt>                 Monomorphize generics & minimal traits
@@ -92,8 +95,16 @@ case "$cmd" in
         ensure_bin
         DIT="$BIN" sh "$ROOT/tools/dit-watch.sh" "$1"
         ;;
-    init|list|add|lock|verify)
+    init|list|add|lock|verify|fetch)
         sh "$ROOT/tools/dit-pkg.sh" "$cmd" "$@"
+        ;;
+    trace)
+        ensure_bin
+        DIT="$BIN" sh "$ROOT/tools/dit-trace.sh" "$@"
+        ;;
+    check-cross)
+        ensure_bin
+        DIT="$BIN" sh "$ROOT/tools/dit-check-cross.sh" "$@"
         ;;
     cross)
         ensure_bin

@@ -1,0 +1,9 @@
+# std/str_utils.dt — Utilities for byte-packed UTF-8 u8 Strings (std/string_u8.dt layout: [cap, len, base_slot])
+# f0 str8_find_byte(s, target_byte) -> first index or -1
+f0 ii>i S L2 ] + 0 #1 S L3 ] + 0 #2 S L4 #0 S L5 #-1 S W ~ = 5 #-1 < 4 2 = #0 #1 S ~ = U#1 3 4 #0 1 L5 4 L5 5 L4 + 4 #1 5
+# f1 str8_count_byte(s, target_byte) -> occurrences
+f1 ii>i S L2 ] + 0 #1 S L3 ] + 0 #2 S L4 #0 S L5 #0 S W < 4 2 S ~ = U#1 3 4 #0 1 L5 + 5 #1 L5 5 L4 + 4 #1 5
+# f2 str8_replace_byte(s, old_byte, new_byte) -> count replaced (in-place)
+f2 iii>i S L3 ] + 0 #1 S L4 ] + 0 #2 S L5 #0 S L6 #0 S W < 5 3 S ~ = U#1 4 5 #0 1 S U#0 4 5 2 L6 + 6 #1 L6 6 L5 + 5 #1 6
+# f3 str8_starts_with(s, prefix) -> 1 if s starts with prefix, 0 otherwise
+f3 ii>i S L2 ] + 0 #1 S L3 ] + 1 #1 ~ < 2 3 #0 S L4 ] + 0 #2 S L5 ] + 1 #2 S L6 #0 S L7 #1 S W ~ = 7 #1 < 6 3 = #0 #1 S ~ ! U#1 4 6 #0 U#1 5 6 #0 L7 #0 L7 7 L6 + 6 #1 7

@@ -1,0 +1,7 @@
+# apps/http-client/logic.dt — Pure Dit URL scheme & HTTP status classification for TLS/HTTPS client
+# f0 classify_scheme(b0, b4) -> 2=https ('h' & 's'), 1=http ('h' & ':'), 0=unsupported
+f0 ii>i ~ = 0 #104 ~ = 1 #115 #2 ~ = 1 #58 #1 #0 #0
+# f1 status_class(code) -> 2 (2xx), 3 (3xx), 4 (4xx), 5 (5xx), 0 (other/error)
+f1 i>i ~ < 0 #200 #0 ~ < 0 #300 #2 ~ < 0 #400 #3 ~ < 0 #500 #4 ~ < 0 #600 #5 #0
+# f2 is_ok_status(code) -> 1 if 2xx, else 0
+f2 i>i ~ = c1 0 #2 #1 #0

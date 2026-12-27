@@ -5,7 +5,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
 usage() {
-    echo "usage: dit-pkg.sh list | add <mod> <target.dt> [+<offset>] | init [name] | lock | verify" >&2
+    echo "usage: dit-pkg.sh list | add <mod> <target.dt> [+<offset>] | init [name] | lock | verify | fetch <git_url> <name>" >&2
     exit 1
 }
 
@@ -116,6 +116,33 @@ case "$cmd" in
         done < dit.lock
         if [ "$failed" -ne 0 ]; then
             exit 1
+        fi
+        ;;
+    fetch)
+        shift
+        [ "$#" -eq 2 ] || usage
+        url="$1"
+        name="$2"
+        case "$name" in
+            ''|*/*|*..*)
+                echo "dit-pkg: invalid package name '$name'" >&2
+                exit 1
+                ;;
+        esac
+        case "$url" in
+            https://*|http://*|git@*|file://*) ;;
+            *)
+                echo "dit-pkg: unsupported URL scheme '$url'" >&2
+                exit 1
+                ;;
+        esac
+        mkdir -p .dit/deps
+        dest=".dit/deps/$name"
+        if [ -d "$dest/.git" ]; then
+            echo "dit-pkg: already fetched at $dest"
+        else
+            git clone --depth 1 "$url" "$dest"
+            echo "dit-pkg: fetched $name -> $dest (run 'dit lock' to pin SHA-256 checksums)"
         fi
         ;;
     *)
