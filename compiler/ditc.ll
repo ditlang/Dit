@@ -393,6 +393,53 @@ close:
 done:
   ret void
 }
+define internal i32 @dit_kqueue_op(i32 %op, i32 %a, i32 %b) {
+  ret i32 -1
+}
+define internal i32 @dit_thr_op(i32 %op, i32 %a, i32 %b) {
+entry:
+  %is1 = icmp eq i32 %op, 1
+  br i1 %is1, label %lock_init, label %c2
+c2:
+  %is2 = icmp eq i32 %op, 2
+  br i1 %is2, label %unlock, label %c3
+c3:
+  %is3 = icmp eq i32 %op, 3
+  br i1 %is3, label %fadd, label %c4
+c4:
+  %is4 = icmp eq i32 %op, 4
+  br i1 %is4, label %ld_acq, label %c5
+c5:
+  %is5 = icmp eq i32 %op, 5
+  br i1 %is5, label %st_rel, label %unsup
+lock_init:
+  %pl = call ptr @dit_ptr(i32 %a)
+  br label %lock_loop
+lock_loop:
+  %cx = cmpxchg ptr %pl, i32 0, i32 1 acq_rel acquire
+  %ok = extractvalue { i32, i1 } %cx, 1
+  br i1 %ok, label %ret0, label %lock_loop
+unlock:
+  %pu = call ptr @dit_ptr(i32 %a)
+  store atomic i32 0, ptr %pu release, align 4
+  ret i32 0
+fadd:
+  %pf = call ptr @dit_ptr(i32 %a)
+  %old = atomicrmw add ptr %pf, i32 %b acq_rel, align 4
+  ret i32 %old
+ld_acq:
+  %pa = call ptr @dit_ptr(i32 %a)
+  %v = load atomic i32, ptr %pa acquire, align 4
+  ret i32 %v
+st_rel:
+  %ps = call ptr @dit_ptr(i32 %a)
+  store atomic i32 %b, ptr %ps release, align 4
+  ret i32 0
+ret0:
+  ret i32 0
+unsup:
+  ret i32 -1
+}
 
 define i32 @dit_f0(i32 %p0, i32 %p1, i32 %p2, i32 %p3) {
 entry:
