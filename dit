@@ -95,10 +95,11 @@ OS=\$(uname -s)
 ARCH=\$(uname -m)
 if [ "\$OS" = "Darwin" ] && [ "\$ARCH" = "arm64" ]; then
     "\$ROOT/dit" build --lib "\$DIR/logic.dt" "\$DIR/logic.o"
-    clang -O2 "\$DIR/server.c" "\$DIR/logic.o" -lsqlite3 -o "\$DIR/api-server"
+    clang -Os -Wl,-dead_strip "\$DIR/server.c" "\$DIR/logic.o" -lsqlite3 -o "\$DIR/api-server"
+    strip -x "\$DIR/api-server" 2>/dev/null || true
 else
     "\$ROOT/dit" build --lib "\$DIR/logic.dt" "\$DIR/logic.o"
-    clang -O2 "\$DIR/server.c" "\$DIR/logic.o" -lsqlite3 -o "\$DIR/api-server"
+    clang -Os -ffunction-sections -fdata-sections -Wl,--gc-sections -s "\$DIR/server.c" "\$DIR/logic.o" -lsqlite3 -o "\$DIR/api-server"
 fi
 echo "Starting Dit API on http://127.0.0.1:\$PORT"
 exec "\$DIR/api-server" "\$PORT"

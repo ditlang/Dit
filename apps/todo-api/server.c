@@ -18,6 +18,7 @@
   #include <unistd.h>
   #include <arpa/inet.h>
   #include <netinet/in.h>
+  #include <netinet/tcp.h>
   #include <sys/socket.h>
   typedef int sock_t;
   #define SOCK_CLOSE close
@@ -30,18 +31,23 @@ extern int dit_f1(int route_id);
 extern int dit_f2(int ascii_byte);
 extern int dit_f3(int done_flag);
 
-static void send_json(sock_t cfd, int status, const char *body) {
+static void send_json(sock_t cfd, int status, const char *body, int keep_alive) {
     const char *reason = (status == 201) ? "Created" : (status == 404) ? "Not Found" : (status == 400) ? "Bad Request" : "OK";
-    char hdr[256];
+    char resp[8448];
     int blen = (int)strlen(body);
-    int hlen = snprintf(hdr, sizeof(hdr),
+    int hlen = snprintf(resp, sizeof(resp),
         "HTTP/1.1 %d %s\r\n"
         "Content-Type: application/json\r\n"
-        "Connection: close\r\n"
+        "Connection: %s\r\n"
         "Content-Length: %d\r\n\r\n",
-        status, reason, blen);
-    send(cfd, hdr, hlen, 0);
-    send(cfd, body, blen, 0);
+        status, reason, keep_alive ? "keep-alive" : "close", blen);
+    if (hlen + blen < (int)sizeof(resp)) {
+        memcpy(resp + hlen, body, (size_t)blen);
+        send(cfd, resp, hlen + blen, 0);
+    } else {
+        send(cfd, resp, hlen, 0);
+        send(cfd, body, blen, 0);
+    }
 }
 
 static size_t json_escape(const char *src, char *dst, size_t dst_sz) {
@@ -107,8 +113,20 @@ static void extract_title(const char *body, char *out, size_t out_sz) {
     out[len] = '\0';
 }
 
+typedef struct {
+    sqlite3_stmt *list;
+    sqlite3_stmt *insert;
+    sqlite3_stmt *get_done;
+    sqlite3_stmt *update_done;
+    sqlite3_stmt *del;
+} TodoStmts;
+
 static int init_db(sqlite3 *db) {
     const char *sql =
+        "PRAGMA journal_mode=WAL;"
+        "PRAGMA synchronous=NORMAL;"
+        "PRAGMA temp_store=MEMORY;"
+        "PRAGMA cache_size=-512;"
         "CREATE TABLE IF NOT EXISTS todos ("
         "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  title TEXT NOT NULL,"
@@ -117,170 +135,174 @@ static int init_db(sqlite3 *db) {
     return sqlite3_exec(db, sql, NULL, NULL, NULL);
 }
 
-static void handle_client(sock_t cfd, sqlite3 *db) {
+static int prepare_stmts(sqlite3 *db, TodoStmts *s) {
+    memset(s, 0, sizeof(*s));
+    if (sqlite3_prepare_v2(db, "SELECT id, title, done FROM todos ORDER BY id ASC;", -1, &s->list, NULL) != SQLITE_OK) return -1;
+    if (sqlite3_prepare_v2(db, "INSERT INTO todos (title, done) VALUES (?1, 0);", -1, &s->insert, NULL) != SQLITE_OK) return -1;
+    if (sqlite3_prepare_v2(db, "SELECT done FROM todos WHERE id = ?1;", -1, &s->get_done, NULL) != SQLITE_OK) return -1;
+    if (sqlite3_prepare_v2(db, "UPDATE todos SET done = ?1 WHERE id = ?2;", -1, &s->update_done, NULL) != SQLITE_OK) return -1;
+    if (sqlite3_prepare_v2(db, "DELETE FROM todos WHERE id = ?1;", -1, &s->del, NULL) != SQLITE_OK) return -1;
+    return 0;
+}
+
+static void finalize_stmts(TodoStmts *s) {
+    if (s->list) sqlite3_finalize(s->list);
+    if (s->insert) sqlite3_finalize(s->insert);
+    if (s->get_done) sqlite3_finalize(s->get_done);
+    if (s->update_done) sqlite3_finalize(s->update_done);
+    if (s->del) sqlite3_finalize(s->del);
+}
+
+static void handle_client(sock_t cfd, sqlite3 *db, TodoStmts *stmts) {
     char buf[4096];
-    int n = 0;
-    int expected = -1;
-    while (n < (int)sizeof(buf) - 1) {
-        int r = (int)recv(cfd, buf + n, sizeof(buf) - 1 - n, 0);
-        if (r <= 0) break;
-        n += r;
-        buf[n] = '\0';
-        char *sep = strstr(buf, "\r\n\r\n");
-        if (sep) {
-            if (expected < 0) {
-                expected = 0;
-                const char *cl = strstr(buf, "Content-Length:");
-                if (!cl) cl = strstr(buf, "content-length:");
-                if (cl && cl < sep) expected = atoi(cl + 15);
+    for (;;) {
+        int n = 0;
+        int expected = -1;
+        while (n < (int)sizeof(buf) - 1) {
+            int r = (int)recv(cfd, buf + n, sizeof(buf) - 1 - n, 0);
+            if (r <= 0) return;
+            n += r;
+            buf[n] = '\0';
+            char *sep = strstr(buf, "\r\n\r\n");
+            if (sep) {
+                if (expected < 0) {
+                    expected = 0;
+                    const char *cl = strstr(buf, "Content-Length:");
+                    if (!cl) cl = strstr(buf, "content-length:");
+                    if (cl && cl < sep) expected = atoi(cl + 15);
+                }
+                int body_got = n - (int)((sep + 4) - buf);
+                if (body_got >= expected) break;
             }
-            int body_got = n - (int)((sep + 4) - buf);
-            if (body_got >= expected) break;
         }
+        if (n <= 0) return;
+
+        int keep_alive = 1;
+        const char *conn = strstr(buf, "Connection:");
+        if (!conn) conn = strstr(buf, "connection:");
+        if (conn && (strstr(conn, "close") || strstr(conn, "Close"))) {
+            const char *eol = strstr(conn, "\r\n");
+            const char *cpos = strstr(conn, "close");
+            if (!cpos) cpos = strstr(conn, "Close");
+            if (cpos && (!eol || cpos < eol)) keep_alive = 0;
+        }
+
+        char method[16] = {0}, path[256] = {0};
+        if (sscanf(buf, "%15s %255s", method, path) != 2) {
+            send_json(cfd, 400, "{\"error\":\"bad_request\"}\n", 0);
+            return;
+        }
+
+        int mbyte = (strcmp(method, "PATCH") == 0) ? 'T' : (unsigned char)method[0];
+        if (strcmp(method, "POST") == 0 && strstr(path, "/toggle") != NULL) mbyte = 'T';
+        int pbyte = (strlen(path) > 1) ? (unsigned char)path[1] : 0;
+
+        int route = dit_f0(mbyte, pbyte);
+        int status = dit_f1(route);
+
+        if (route == 5) {
+            send_json(cfd, status, "{\"status\":\"ok\",\"engine\":\"dit+sqlite\"}\n", keep_alive);
+        } else if (route == 1) {
+            /* GET /todos */
+            sqlite3_stmt *stmt = stmts->list;
+            sqlite3_reset(stmt);
+            char out[8192];
+            size_t pos = 0;
+            out[pos++] = '[';
+            int first = 1;
+            while (sqlite3_step(stmt) == SQLITE_ROW && pos + 320 < sizeof(out)) {
+                int id = sqlite3_column_int(stmt, 0);
+                const char *title = (const char *)sqlite3_column_text(stmt, 1);
+                int done = sqlite3_column_int(stmt, 2);
+                char esc[256];
+                json_escape(title, esc, sizeof(esc));
+                pos += snprintf(out + pos, sizeof(out) - pos,
+                    "%s{\"id\":%d,\"title\":\"%s\",\"done\":%s}",
+                    first ? "" : ",", id, esc, done ? "true" : "false");
+                first = 0;
+            }
+            sqlite3_reset(stmt);
+            out[pos++] = ']';
+            out[pos++] = '\n';
+            out[pos] = '\0';
+            send_json(cfd, status, out, keep_alive);
+        } else if (route == 2) {
+            /* POST /todos */
+            char *body = strstr(buf, "\r\n\r\n");
+            body = body ? body + 4 : NULL;
+            char title[200];
+            extract_title(body, title, sizeof(title));
+            if (title[0] == '\0') {
+                send_json(cfd, 400, "{\"error\":\"title_required\"}\n", keep_alive);
+            } else {
+                sqlite3_stmt *stmt = stmts->insert;
+                sqlite3_reset(stmt);
+                sqlite3_clear_bindings(stmt);
+                sqlite3_bind_text(stmt, 1, title, -1, SQLITE_STATIC);
+                int rc = sqlite3_step(stmt);
+                sqlite3_reset(stmt);
+                if (rc != SQLITE_DONE) {
+                    send_json(cfd, 500, "{\"error\":\"insert_failed\"}\n", keep_alive);
+                } else {
+                    int id = (int)sqlite3_last_insert_rowid(db);
+                    char esc[256], resp[384];
+                    json_escape(title, esc, sizeof(esc));
+                    snprintf(resp, sizeof(resp), "{\"id\":%d,\"title\":\"%s\",\"done\":false}\n", id, esc);
+                    send_json(cfd, status, resp, keep_alive);
+                }
+            }
+        } else if (route == 3) {
+            /* POST /todos/<id>/toggle or PATCH /todos/<id> */
+            int id = parse_path_id(path);
+            if (id < 0) {
+                send_json(cfd, 400, "{\"error\":\"invalid_id\"}\n", keep_alive);
+            } else {
+                sqlite3_stmt *gst = stmts->get_done;
+                sqlite3_reset(gst);
+                sqlite3_bind_int(gst, 1, id);
+                if (sqlite3_step(gst) != SQLITE_ROW) {
+                    sqlite3_reset(gst);
+                    send_json(cfd, 404, "{\"error\":\"not_found\"}\n", keep_alive);
+                } else {
+                    int cur_done = sqlite3_column_int(gst, 0);
+                    sqlite3_reset(gst);
+                    int next_done = dit_f3(cur_done);
+                    sqlite3_stmt *ust = stmts->update_done;
+                    sqlite3_reset(ust);
+                    sqlite3_bind_int(ust, 1, next_done);
+                    sqlite3_bind_int(ust, 2, id);
+                    sqlite3_step(ust);
+                    sqlite3_reset(ust);
+                    char resp[128];
+                    snprintf(resp, sizeof(resp), "{\"id\":%d,\"done\":%s}\n", id, next_done ? "true" : "false");
+                    send_json(cfd, status, resp, keep_alive);
+                }
+            }
+        } else if (route == 4) {
+            /* DELETE /todos/<id> */
+            int id = parse_path_id(path);
+            if (id < 0) {
+                send_json(cfd, 400, "{\"error\":\"invalid_id\"}\n", keep_alive);
+            } else {
+                sqlite3_stmt *dst = stmts->del;
+                sqlite3_reset(dst);
+                sqlite3_bind_int(dst, 1, id);
+                sqlite3_step(dst);
+                sqlite3_reset(dst);
+                if (sqlite3_changes(db) == 0) {
+                    send_json(cfd, 404, "{\"error\":\"not_found\"}\n", keep_alive);
+                } else {
+                    char resp[96];
+                    snprintf(resp, sizeof(resp), "{\"deleted\":%d}\n", id);
+                    send_json(cfd, status, resp, keep_alive);
+                }
+            }
+        } else {
+            send_json(cfd, 404, "{\"error\":\"not_found\"}\n", keep_alive);
+        }
+
+        if (!keep_alive) return;
     }
-    if (n <= 0) return;
-
-    char method[16] = {0}, path[256] = {0};
-    if (sscanf(buf, "%15s %255s", method, path) != 2) {
-        send_json(cfd, 400, "{\"error\":\"bad_request\"}\n");
-        return;
-    }
-
-    int mbyte = (strcmp(method, "PATCH") == 0) ? 'T' : (unsigned char)method[0];
-    if (strcmp(method, "POST") == 0 && strstr(path, "/toggle") != NULL) mbyte = 'T';
-    int pbyte = (strlen(path) > 1) ? (unsigned char)path[1] : 0;
-
-    int route = dit_f0(mbyte, pbyte);
-    int status = dit_f1(route);
-
-    if (route == 5) {
-        send_json(cfd, status, "{\"status\":\"ok\",\"engine\":\"dit+sqlite\"}\n");
-        return;
-    }
-
-    if (route == 1) {
-        /* GET /todos */
-        sqlite3_stmt *stmt = NULL;
-        if (sqlite3_prepare_v2(db, "SELECT id, title, done FROM todos ORDER BY id ASC;", -1, &stmt, NULL) != SQLITE_OK) {
-            send_json(cfd, 500, "{\"error\":\"db_error\"}\n");
-            return;
-        }
-        char out[8192];
-        size_t pos = 0;
-        out[pos++] = '[';
-        int first = 1;
-        while (sqlite3_step(stmt) == SQLITE_ROW && pos + 320 < sizeof(out)) {
-            int id = sqlite3_column_int(stmt, 0);
-            const char *title = (const char *)sqlite3_column_text(stmt, 1);
-            int done = sqlite3_column_int(stmt, 2);
-            char esc[256];
-            json_escape(title, esc, sizeof(esc));
-            pos += snprintf(out + pos, sizeof(out) - pos,
-                "%s{\"id\":%d,\"title\":\"%s\",\"done\":%s}",
-                first ? "" : ",", id, esc, done ? "true" : "false");
-            first = 0;
-        }
-        sqlite3_finalize(stmt);
-        out[pos++] = ']';
-        out[pos++] = '\n';
-        out[pos] = '\0';
-        send_json(cfd, status, out);
-        return;
-    }
-
-    if (route == 2) {
-        /* POST /todos */
-        char *body = strstr(buf, "\r\n\r\n");
-        body = body ? body + 4 : NULL;
-        char title[200];
-        extract_title(body, title, sizeof(title));
-        if (title[0] == '\0') {
-            send_json(cfd, 400, "{\"error\":\"title_required\"}\n");
-            return;
-        }
-        sqlite3_stmt *stmt = NULL;
-        if (sqlite3_prepare_v2(db, "INSERT INTO todos (title, done) VALUES (?1, 0);", -1, &stmt, NULL) != SQLITE_OK) {
-            send_json(cfd, 500, "{\"error\":\"db_error\"}\n");
-            return;
-        }
-        sqlite3_bind_text(stmt, 1, title, -1, SQLITE_TRANSIENT);
-        int rc = sqlite3_step(stmt);
-        sqlite3_finalize(stmt);
-        if (rc != SQLITE_DONE) {
-            send_json(cfd, 500, "{\"error\":\"insert_failed\"}\n");
-            return;
-        }
-        int id = (int)sqlite3_last_insert_rowid(db);
-        char esc[256], resp[384];
-        json_escape(title, esc, sizeof(esc));
-        snprintf(resp, sizeof(resp), "{\"id\":%d,\"title\":\"%s\",\"done\":false}\n", id, esc);
-        send_json(cfd, status, resp);
-        return;
-    }
-
-    if (route == 3) {
-        /* POST /todos/<id>/toggle or PATCH /todos/<id> */
-        int id = parse_path_id(path);
-        if (id < 0) {
-            send_json(cfd, 400, "{\"error\":\"invalid_id\"}\n");
-            return;
-        }
-        sqlite3_stmt *stmt = NULL;
-        if (sqlite3_prepare_v2(db, "SELECT done FROM todos WHERE id = ?1;", -1, &stmt, NULL) != SQLITE_OK) {
-            send_json(cfd, 500, "{\"error\":\"db_error\"}\n");
-            return;
-        }
-        sqlite3_bind_int(stmt, 1, id);
-        if (sqlite3_step(stmt) != SQLITE_ROW) {
-            sqlite3_finalize(stmt);
-            send_json(cfd, 404, "{\"error\":\"not_found\"}\n");
-            return;
-        }
-        int cur_done = sqlite3_column_int(stmt, 0);
-        sqlite3_finalize(stmt);
-
-        int next_done = dit_f3(cur_done);
-        if (sqlite3_prepare_v2(db, "UPDATE todos SET done = ?1 WHERE id = ?2;", -1, &stmt, NULL) != SQLITE_OK) {
-            send_json(cfd, 500, "{\"error\":\"db_error\"}\n");
-            return;
-        }
-        sqlite3_bind_int(stmt, 1, next_done);
-        sqlite3_bind_int(stmt, 2, id);
-        sqlite3_step(stmt);
-        sqlite3_finalize(stmt);
-
-        char resp[128];
-        snprintf(resp, sizeof(resp), "{\"id\":%d,\"done\":%s}\n", id, next_done ? "true" : "false");
-        send_json(cfd, status, resp);
-        return;
-    }
-
-    if (route == 4) {
-        /* DELETE /todos/<id> */
-        int id = parse_path_id(path);
-        if (id < 0) {
-            send_json(cfd, 400, "{\"error\":\"invalid_id\"}\n");
-            return;
-        }
-        sqlite3_stmt *stmt = NULL;
-        if (sqlite3_prepare_v2(db, "DELETE FROM todos WHERE id = ?1;", -1, &stmt, NULL) != SQLITE_OK) {
-            send_json(cfd, 500, "{\"error\":\"db_error\"}\n");
-            return;
-        }
-        sqlite3_bind_int(stmt, 1, id);
-        sqlite3_step(stmt);
-        sqlite3_finalize(stmt);
-        if (sqlite3_changes(db) == 0) {
-            send_json(cfd, 404, "{\"error\":\"not_found\"}\n");
-            return;
-        }
-        char resp[96];
-        snprintf(resp, sizeof(resp), "{\"deleted\":%d}\n", id);
-        send_json(cfd, status, resp);
-        return;
-    }
-
-    send_json(cfd, 404, "{\"error\":\"not_found\"}\n");
 }
 
 int main(int argc, char **argv) {
@@ -303,10 +325,18 @@ int main(int argc, char **argv) {
         sqlite3_close(db);
         return 1;
     }
+    TodoStmts stmts;
+    if (prepare_stmts(db, &stmts) != 0) {
+        fprintf(stderr, "todo-api: failed to prepare sqlite statements\n");
+        finalize_stmts(&stmts);
+        sqlite3_close(db);
+        return 1;
+    }
 
     sock_t sfd = socket(AF_INET, SOCK_STREAM, 0);
     if (sfd == INVALID_SOCKET) {
         fprintf(stderr, "todo-api: socket() failed\n");
+        finalize_stmts(&stmts);
         sqlite3_close(db);
         return 1;
     }
@@ -319,9 +349,10 @@ int main(int argc, char **argv) {
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = htons((unsigned short)port);
 
-    if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(sfd, 16) != 0) {
+    if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(sfd, 128) != 0) {
         fprintf(stderr, "todo-api: bind/listen on 127.0.0.1:%d failed\n", port);
         SOCK_CLOSE(sfd);
+        finalize_stmts(&stmts);
         sqlite3_close(db);
         return 1;
     }
@@ -332,11 +363,14 @@ int main(int argc, char **argv) {
     for (;;) {
         sock_t cfd = accept(sfd, NULL, NULL);
         if (cfd == INVALID_SOCKET) continue;
-        handle_client(cfd, db);
+        int nodelay = 1;
+        setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, (const char *)&nodelay, sizeof(nodelay));
+        handle_client(cfd, db, &stmts);
         SOCK_CLOSE(cfd);
     }
 
     SOCK_CLOSE(sfd);
+    finalize_stmts(&stmts);
     sqlite3_close(db);
 #ifdef _WIN32
     WSACleanup();
