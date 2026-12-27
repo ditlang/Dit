@@ -1323,4 +1323,37 @@ grep -q '"dit_check_fix"' "$TMP/mcp.out"
 grep -q 'est_tokens' "$TMP/mcp.out"
 ok "dit-mcp.py handles JSON-RPC initialize, tools/list, and tools/call"
 
+# 107. Semantic diff & effect escalation detector (dit-diff.py)
+echo 'f0 i>i + 0 #1' > "$TMP/d_old.dt"
+echo 'f0 i>i@n + 0 #1' > "$TMP/d_new.dt"
+python3 -B tools/dit-diff.py "$TMP/d_old.dt" "$TMP/d_new.dt" | grep -q "ADDED EFFECT @n"
+ok "dit-diff.py flags effect escalation (@n) per function ID"
+
+# 108. Single-file bundler (dit-bundle.py)
+cat > "$TMP/b_entry.dt" <<'EOF'
+u std/matrix.dt +10
+f0 >v@i S L0 c10 #2 #2 S L7 c13 0 #1 #1 #77 p c14 0 #1 #1
+EOF
+python3 -B tools/dit-bundle.py "$TMP/b_entry.dt" "$TMP/bundled.dt" >/dev/null
+! grep -q '^u ' "$TMP/bundled.dt"
+sh tools/dit-run.sh "$TMP/bundled.dt" | tail -n 1 | grep -q '^77$'
+ok "dit-bundle.py inlines imports into one self-contained runnable .dt (-> 77)"
+
+# 109. Step-by-step execution tracer (dit-step.py)
+python3 -B tools/dit-step.py examples/loop.dt --max-steps 500 > "$TMP/step.out"
+grep -q "L1 = 15" "$TMP/step.out"
+ok "dit-step.py traces slot updates step-by-step (loop.dt -> L1 = 15)"
+
+# 110. Property-based fuzzer (dit-fuzz.py) catches div-by-zero cleanly
+echo 'f1 ii>i / 0 1' > "$TMP/fuzz_div.dt"
+rc=0
+python3 -B tools/dit-fuzz.py "$TMP/fuzz_div.dt" --fn 1 --iters 20 > "$TMP/fuzz.out" || rc=$?
+[ "$rc" -eq 1 ] && grep -q "division by zero" "$TMP/fuzz.out"
+ok "dit-fuzz.py detects division-by-zero trap on edge-case inputs"
+
+# 111. AI-eval benchmark suite (benchmarks/ai-eval/run_eval.py)
+python3 -B benchmarks/ai-eval/run_eval.py > "$TMP/eval.json"
+grep -q '"sum_1_to_5"' "$TMP/eval.json" && grep -q '"binary_kb"' "$TMP/eval.json"
+ok "benchmarks/ai-eval/run_eval.py measures bytes, est. tokens, and binary size"
+
 echo "All $pass tests passed."

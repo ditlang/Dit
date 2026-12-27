@@ -44,7 +44,7 @@ Dit uses three lossless views of the same program:
 ./dit run examples/hello.dt              # check -> compile -> link -> run (auto-builds build/dit)
 ./dit build examples/hello.dt            # build native binary (build/hello)
 ./dit build --lib examples/math.dt       # build library object (.o) without _main
-./dit test                               # runs all 151 end-to-end tests
+./dit test                               # runs all 156 end-to-end tests
 ./dit watch examples/app.dt              # native kqueue hot-reload watcher
 ```
 
@@ -115,6 +115,10 @@ f0 >v@i S [#0 #42 S [#1 #58 p +]#0 ]#1            # bounds-checked array -> 100
 | `./dit tokens <file.dt> [--json]` | Byte, function, effect, and estimated token cost analyzer |
 | `./dit bench-diff <base.json> <curr.json>` | Compare benchmark JSONs and flag regressions |
 | `./dit mcp` | Zero-dependency stdio JSON-RPC 2.0 MCP server |
+| `./dit diff <old.dt> <new.dt>` | Semantic diff & effect escalation warnings per function |
+| `./dit bundle <entry.dt> [out.dt]` | Inline local `u` imports into one self-contained `.dt` |
+| `./dit step <file.dt> [--max-steps N]` | Step-by-step slot & heap execution tracer |
+| `./dit fuzz <file.dt> [--fn ID]` | Property-based fuzzer for edge-case traps |
 | `./dit test [file.dt]` | Run inline `t<id>` assertions (or full suite if omitted) |
 | `./dit watch <file.dt>` | Native `kqueue` hot-reload watcher |
 | `./dit init \| list \| add \| lock \| verify` | Local project manifest (`dit.toml`), imports, and SHA-256 `dit.lock` |
@@ -212,7 +216,7 @@ Raw TCP loopback, `TCP_NODELAY`, `-dead_strip` + `strip -x`, median of 5 runs (i
 
 ## Status
 
-Dit is an active **alpha (`v0.13.0-alpha`)** with **151/151 end-to-end tests passing**. It is not yet recommended for production workloads.
+Dit is an active **alpha (`v0.13.0-alpha`)** with **156/156 end-to-end tests passing**. It is not yet recommended for production workloads.
 
 ## License
 

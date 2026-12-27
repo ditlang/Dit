@@ -25,6 +25,10 @@ Workflow:
   ./dit context <file.dt> [--budget N] Token-budgeted context pack for AI agents
   ./dit tokens <file.dt> [--json]      Byte & estimated token cost analyzer
   ./dit bench-diff <base> <curr>       Compare benchmark JSONs & flag regressions
+  ./dit diff <old.dt> <new.dt>         Semantic diff & effect escalation warnings
+  ./dit bundle <entry.dt> [out.dt]     Inline local imports into one self-contained .dt
+  ./dit step <file.dt> [--max-steps N] Step-by-step slot & heap execution tracer
+  ./dit fuzz <file.dt> [--fn ID]       Property-based fuzzer for edge-case traps
   ./dit mcp                            Start stdio MCP server for AI agents
   ./dit test [file.dt]                 Run file tests, or full suite if omitted
   ./dit watch <file.dt>                Hot-reload watcher (kqueue)
@@ -119,6 +123,18 @@ case "$cmd" in
         ;;
     bench-diff)
         python3 -B "$ROOT/tools/dit-bench-diff.py" "$@"
+        ;;
+    diff)
+        python3 -B "$ROOT/tools/dit-diff.py" "$@"
+        ;;
+    bundle)
+        python3 -B "$ROOT/tools/dit-bundle.py" "$@"
+        ;;
+    step)
+        python3 -B "$ROOT/tools/dit-step.py" "$@"
+        ;;
+    fuzz)
+        python3 -B "$ROOT/tools/dit-fuzz.py" "$@"
         ;;
     mcp)
         python3 -B "$ROOT/tools/dit-mcp.py" "$@"
