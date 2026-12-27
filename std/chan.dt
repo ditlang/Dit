@@ -1,0 +1,18 @@
+# std/chan.dt — Bounded FIFO ring-buffer channel (zero-GC Go-style channel primitive)
+# Header layout (5 i32 slots): [cap, head, tail, count, data_ptr]
+# Pair with @m mutex/atomic for multi-thread producer/consumer, or use directly in std/task.dt.
+
+# chan_new(cap) -> channel handle (clamps cap to 1..65536)
+f0 i>i S L1 ~ < 0 #1 #1 ~ > 0 #65536 #65536 0 S L2 H 1 S L3 H#5 S [ 3 1 S [ + 3 #1 #0 S [ + 3 #2 #0 S [ + 3 #3 #0 S [ + 3 #4 2 3
+
+# chan_send(ch, val) -> 1 if sent, 0 if channel full
+f1 ii>i S L2 ] 0 S L3 ] + 0 #3 ~ < 3 2 S L4 ] + 0 #2 S L5 ] + 0 #4 S [ + 5 4 1 S L6 + 4 #1 S [ + 0 #2 ~ < 6 2 6 #0 S [ + 0 #3 + 3 #1 #1 #0
+
+# chan_recv(ch) -> value (or -1 if empty)
+f2 i>i S L1 ] 0 S L2 ] + 0 #3 ~ = 2 #0 #-1 S L3 ] + 0 #1 S L4 ] + 0 #4 S L5 ] + 4 3 S L6 + 3 #1 S [ + 0 #1 ~ < 6 1 6 #0 S [ + 0 #3 - 2 #1 5
+
+# chan_len(ch) -> current queued item count
+f3 i>i ] + 0 #3
+
+# chan_cap(ch) -> channel capacity
+f4 i>i ] 0

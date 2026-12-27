@@ -63,6 +63,8 @@ Tooling:
   ./dit cross <target> <file.dt> <out> Cross-compile via LLVM IR + clang
   ./dit ffi <mod.dt> <drv.c> <out> ... Build --lib and link with C / native libs
   ./dit mono <file.dt>                 Monomorphize generics & minimal traits
+  ./dit fmt [--check|-w] <file.dt>     Canonical formatter (like gofmt)
+  ./dit doc <file.dt>                  Auto-generate API docs from comments (like go doc)
   ./dit embedded <target> <f.dt> <o>   Build no_std MCU object (thumbv6m/thumbv7em/rv32imc)
   ./dit sugar <file.dts|file.dt>       Lower for-loops, array literals, f64(), // comments
   ./dit lsp                            Start minimal stdio LSP server
@@ -145,6 +147,11 @@ EOF
         [ "$#" -ge 1 ] || { echo "usage: ./dit build [--debug] [--lib|--plugin] <file.dt> [out]" >&2; exit 2; }
         src="$1"
         out="${2:-}"
+        if [ -n "${DIT_TARGET:-}" ]; then
+            [ -n "$out" ] || out="$ROOT/build/$(basename "${src%.dt}")_${DIT_TARGET}.o"
+            DIT="$BIN" sh "$ROOT/tools/dit-cross.sh" "$DIT_TARGET" "$src" "$out"
+            exit 0
+        fi
         ensure_bin
         mkdir -p "$ROOT/build"
         if ! is_mac_arm64; then
@@ -275,6 +282,12 @@ EOF
         ;;
     mono)
         python3 -B "$ROOT/tools/dit-mono.py" "$@"
+        ;;
+    fmt)
+        python3 -B "$ROOT/tools/dit-fmt.py" "$@"
+        ;;
+    doc)
+        python3 -B "$ROOT/tools/dit-doc.py" "$@"
         ;;
     embedded)
         sh "$ROOT/tools/dit-embedded.sh" "$@"
