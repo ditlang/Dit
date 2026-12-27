@@ -47,7 +47,7 @@ Dit uses three lossless views of the same program:
 ./dit build examples/hello.dt            # standalone native binary (16.5 KB)
 ./dit build --lib examples/math.dt       # C-ABI object (.o) without _main
 ./dit build --plugin examples/math.dt    # loadable micro-plugin (.dylib) for Python/Rust/Go/C
-./dit test                               # runs all 156 end-to-end tests
+./dit test                               # runs all 157 end-to-end tests
 ```
 
 ### Linux / Windows / macOS (portable LLVM IR bootstrap)
@@ -123,6 +123,7 @@ Start with [`skills/dit/SKILL.md`](skills/dit/SKILL.md) or `./dit guide`.
 
 ## Sample Apps
 
+- [`apps/py-accel/`](apps/py-accel/) — **16.5 KB** Dit `.dylib` micro-plugin called from Python `ctypes` (**9.3×–10.9× faster** than pure Python)
 - [`apps/todo-api/`](apps/todo-api/) — Cross-platform Todo List REST API + SQLite (`--lib`, **35 KB** binary, **1,936 KB** RSS)
 - [`apps/http-client/`](apps/http-client/) — HTTP/HTTPS (TLS) client via Dit `--lib` + `libcurl` (**34 KB** binary)
 - [`examples/fast_api.dt`](examples/fast_api.dt) — Pure-Dit pre-fork HTTP/1.1 JSON API (**16.6 KB** binary, zero C)
@@ -194,7 +195,7 @@ Measured on **Apple Silicon (macOS ARM64)** using [`tools/dit-bench.py`](tools/d
 
 ## Status
 
-Dit is an active **alpha (`v0.13.0-alpha`)** with **156/156 end-to-end tests passing** and backend parity **80 PASS, 0 FAIL, 4 UNSUPPORTED**. It is not yet recommended for production workloads.
+Dit is an active **alpha (`v0.13.0-alpha`)** with **157/157 end-to-end tests passing** and backend parity **80 PASS, 0 FAIL, 4 UNSUPPORTED**. It is not yet recommended for production workloads.
 
 ## License
 

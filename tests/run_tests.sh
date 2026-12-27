@@ -1356,4 +1356,18 @@ python3 -B benchmarks/ai-eval/run_eval.py > "$TMP/eval.json"
 grep -q '"sum_1_to_5"' "$TMP/eval.json" && grep -q '"binary_kb"' "$TMP/eval.json"
 ok "benchmarks/ai-eval/run_eval.py measures bytes, est. tokens, and binary size"
 
+# 112. Python accelerator micro-plugin showcase (apps/py-accel/math_kernel.dt)
+./dit build --plugin apps/py-accel/math_kernel.dt "$TMP/libdit_accel.dylib" >/dev/null
+python3 -B -c "
+import ctypes
+lib = ctypes.CDLL('$TMP/libdit_accel.dylib')
+lib.dit_f0.argtypes = [ctypes.c_int, ctypes.c_int]
+lib.dit_f0.restype = ctypes.c_int
+lib.dit_f2.argtypes = [ctypes.c_int]
+lib.dit_f2.restype = ctypes.c_int
+assert lib.dit_f0(100, 97) == 5050 % 97
+assert lib.dit_f2(1000) == 168
+"
+ok "apps/py-accel 16.5 KB .dylib accelerates Python via ctypes (primes(1000) == 168)"
+
 echo "All $pass tests passed."
