@@ -44,7 +44,7 @@ Dit uses three lossless views of the same program:
 ./dit run examples/hello.dt              # check -> compile -> link -> run (auto-builds build/dit)
 ./dit build examples/hello.dt            # build native binary (build/hello)
 ./dit build --lib examples/math.dt       # build library object (.o) without _main
-./dit test                               # runs all 139 end-to-end tests
+./dit test                               # runs all 151 end-to-end tests
 ./dit watch examples/app.dt              # native kqueue hot-reload watcher
 ```
 
@@ -106,8 +106,15 @@ f0 >v@i S [#0 #42 S [#1 #58 p +]#0 ]#1            # bounds-checked array -> 100
 | Command | Purpose |
 |---|---|
 | `./dit run <file.dt>` | Check, compile, link, and execute a native binary |
-| `./dit build [--lib] <file.dt> [out]` | Compile a standalone binary (or `.o` without `_main`) |
+| `./dit build [--lib\|--plugin] <file.dt> [out]` | Compile binary, `.o` (`--lib`), or loadable `.dylib` (`--plugin`) |
 | `./dit check [--json] [file.dt]` | Validate syntax, types, effects, moves, and slot bounds |
+| `./dit check-fix <file.dt>` | JSON check with actionable AI-agent `suggested_fix` hints |
+| `./dit sandbox <file.dt> [--allow=..] [--deny=..]` | Capability effect sandbox across imports (`exit 3` on deny) |
+| `./dit replay record\|verify <file.dt> <snap.json>` | Deterministic SHA-256 snapshot recording and replay test |
+| `./dit context <file.dt> [--budget N]` | Token-budgeted AI-agent context pack |
+| `./dit tokens <file.dt> [--json]` | Byte, function, effect, and estimated token cost analyzer |
+| `./dit bench-diff <base.json> <curr.json>` | Compare benchmark JSONs and flag regressions |
+| `./dit mcp` | Zero-dependency stdio JSON-RPC 2.0 MCP server |
 | `./dit test [file.dt]` | Run inline `t<id>` assertions (or full suite if omitted) |
 | `./dit watch <file.dt>` | Native `kqueue` hot-reload watcher |
 | `./dit init \| list \| add \| lock \| verify` | Local project manifest (`dit.toml`), imports, and SHA-256 `dit.lock` |
@@ -205,7 +212,7 @@ Raw TCP loopback, `TCP_NODELAY`, `-dead_strip` + `strip -x`, median of 5 runs (i
 
 ## Status
 
-Dit is an active **alpha (`v0.13.0-alpha`)** with **139/139 end-to-end tests passing**. It is not yet recommended for production workloads.
+Dit is an active **alpha (`v0.13.0-alpha`)** with **151/151 end-to-end tests passing**. It is not yet recommended for production workloads.
 
 ## License
 

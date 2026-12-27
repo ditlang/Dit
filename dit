@@ -17,8 +17,15 @@ Dit — unified CLI (version 0.13.0-alpha)
 
 Workflow:
   ./dit run <file.dt>                  Check, compile, link, and run native binary
-  ./dit build [--lib] <file.dt> [out]  Compile native binary (or .o with --lib)
+  ./dit build [--lib|--plugin] <f.dt>  Compile binary, .o (--lib), or .dylib (--plugin)
   ./dit check [--json] <file.dt>       Type & effect check
+  ./dit check-fix <file.dt>            JSON check with AI-agent suggested_fix hints
+  ./dit sandbox <file.dt> [--allow=..] Capability effect sandbox (--allow / --deny)
+  ./dit replay record|verify <dt> <j>  Deterministic output snapshot & replay test
+  ./dit context <file.dt> [--budget N] Token-budgeted context pack for AI agents
+  ./dit tokens <file.dt> [--json]      Byte & estimated token cost analyzer
+  ./dit bench-diff <base> <curr>       Compare benchmark JSONs & flag regressions
+  ./dit mcp                            Start stdio MCP server for AI agents
   ./dit test [file.dt]                 Run file tests, or full suite if omitted
   ./dit watch <file.dt>                Hot-reload watcher (kqueue)
 
@@ -58,17 +65,28 @@ case "$cmd" in
         ;;
     build)
         lib=0
+        plugin=0
         if [ "${1:-}" = "--lib" ]; then
             lib=1
             shift
+        elif [ "${1:-}" = "--plugin" ]; then
+            plugin=1
+            shift
         fi
-        [ "$#" -ge 1 ] || { echo "usage: ./dit build [--lib] <file.dt> [out]" >&2; exit 2; }
+        [ "$#" -ge 1 ] || { echo "usage: ./dit build [--lib|--plugin] <file.dt> [out]" >&2; exit 2; }
         src="$1"
         out="${2:-}"
         ensure_bin
         SDK=$(xcrun -sdk macosx --show-sdk-path)
         mkdir -p "$ROOT/build"
-        if [ "$lib" -eq 1 ]; then
+        if [ "$plugin" -eq 1 ]; then
+            [ -n "$out" ] || out="$ROOT/build/$(basename "${src%.dt}").dylib"
+            "$BIN" compile --lib "$src" > "$ROOT/build/out.s"
+            as -arch arm64 -o "$ROOT/build/out.o" "$ROOT/build/out.s"
+            clang -dynamiclib -arch arm64 -isysroot "$SDK" -Wl,-dead_strip "$ROOT/build/out.o" -o "$out"
+            strip -x "$out" 2>/dev/null || true
+            echo "built plugin: $out"
+        elif [ "$lib" -eq 1 ]; then
             [ -n "$out" ] || out="${src%.dt}.o"
             "$BIN" compile --lib "$src" > "$ROOT/build/out.s"
             as -arch arm64 -o "$out" "$ROOT/build/out.s"
@@ -81,6 +99,29 @@ case "$cmd" in
             strip -x "$out" 2>/dev/null || true
             echo "built binary: $out"
         fi
+        ;;
+    sandbox)
+        python3 -B "$ROOT/tools/dit-sandbox.py" "$@"
+        ;;
+    check-fix)
+        ensure_bin
+        DIT="$BIN" python3 -B "$ROOT/tools/dit-fixhint.py" "$@"
+        ;;
+    replay)
+        ensure_bin
+        DIT="$BIN" python3 -B "$ROOT/tools/dit-replay.py" "$@"
+        ;;
+    context)
+        python3 -B "$ROOT/tools/dit-context.py" "$@"
+        ;;
+    tokens)
+        python3 -B "$ROOT/tools/dit-tokens.py" "$@"
+        ;;
+    bench-diff)
+        python3 -B "$ROOT/tools/dit-bench-diff.py" "$@"
+        ;;
+    mcp)
+        python3 -B "$ROOT/tools/dit-mcp.py" "$@"
         ;;
     test)
         ensure_bin

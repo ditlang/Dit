@@ -1260,4 +1260,67 @@ sh tools/dit-pkg.sh fetch https://example.com/r.git ../bad 2>&1 | grep -q 'inval
 sh tools/dit-pkg.sh fetch ftp://example.com/r.git good 2>&1 | grep -q 'unsupported URL scheme'
 ok "dit-trace.sh, dit-check-cross.sh, and dit-pkg.sh fetch guards pass"
 
+# 99. Capability-based effect sandbox (dit-sandbox.py)
+python3 -B tools/dit-sandbox.py examples/hello.dt --allow=i >/dev/null
+rc=0
+python3 -B tools/dit-sandbox.py examples/net.dt --allow=i >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 3 ]
+rc=0
+python3 -B tools/dit-sandbox.py examples/net.dt --deny=n >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 3 ]
+ok "capability sandbox (--allow / --deny) allows @i and blocks @n (exit 3)"
+
+# 100. AI self-repair hints (dit-fixhint.py)
+printf '%s\n' 'f0 >v P"oops\n"' > "$TMP/fix_me.dt"
+python3 -B tools/dit-fixhint.py "$TMP/fix_me.dt" > "$TMP/fix.json" || true
+grep -q "Add 'i' to the function effect tag" "$TMP/fix.json"
+ok "dit-fixhint.py emits JSON error with actionable suggested_fix"
+
+# 101. Native micro-plugin (.dylib via ./dit build --plugin) loaded from Python ctypes
+printf '%s\n' 'f0 ii>i + 0 1' > "$TMP/plug.dt"
+./dit build --plugin "$TMP/plug.dt" "$TMP/libditplug.dylib" >/dev/null
+python3 -B -c "
+import ctypes
+lib = ctypes.CDLL('$TMP/libditplug.dylib')
+lib.dit_f0.argtypes = [ctypes.c_int, ctypes.c_int]
+lib.dit_f0.restype = ctypes.c_int
+assert lib.dit_f0(20, 22) == 42
+"
+ok "native micro-plugin (.dylib) loads via Python ctypes -> dit_f0(20, 22) == 42"
+
+# 102. Deterministic snapshot replay (dit-replay.py)
+python3 -B tools/dit-replay.py record examples/loop.dt "$TMP/loop_snap.json" >/dev/null
+python3 -B tools/dit-replay.py verify examples/loop.dt "$TMP/loop_snap.json" | grep -q "replay PASS"
+ok "dit-replay.py records and verifies deterministic SHA-256 snapshots"
+
+# 103. Token-budgeted AI context pack (dit-context.py)
+python3 -B tools/dit-context.py apps/todo-api/logic.dt --budget 300 > "$TMP/ctx.txt"
+grep -q "est_tokens=" "$TMP/ctx.txt" && grep -q "f0 ii>i" "$TMP/ctx.txt"
+ok "dit-context.py emits compact token-budgeted context pack"
+
+# 104. Token & byte cost analyzer (dit-tokens.py)
+python3 -B tools/dit-tokens.py examples/hello.dt --json | grep -q '"est_tokens":'
+ok "dit-tokens.py reports byte, function, effect, and estimated token counts"
+
+# 105. Benchmark regression diff guard (dit-bench-diff.py)
+echo '{"wa_ms":3.1,"wb_ms":3.1}' > "$TMP/b_base.json"
+echo '{"wa_ms":3.2,"wb_ms":2.5}' > "$TMP/b_ok.json"
+echo '{"wa_ms":4.5,"wb_ms":3.1}' > "$TMP/b_bad.json"
+python3 -B tools/dit-bench-diff.py "$TMP/b_base.json" "$TMP/b_ok.json" | grep -q "bench-diff ok"
+rc=0
+python3 -B tools/dit-bench-diff.py "$TMP/b_base.json" "$TMP/b_bad.json" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 1 ]
+ok "dit-bench-diff.py passes clean runs and flags >15% regressions"
+
+# 106. Zero-dependency stdio MCP server (dit-mcp.py)
+printf '%s\n%s\n%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"dit_tokens","arguments":{"file":"examples/hello.dt"}}}' \
+  | python3 -B tools/dit-mcp.py > "$TMP/mcp.out"
+grep -q '"serverInfo"' "$TMP/mcp.out"
+grep -q '"dit_check_fix"' "$TMP/mcp.out"
+grep -q 'est_tokens' "$TMP/mcp.out"
+ok "dit-mcp.py handles JSON-RPC initialize, tools/list, and tools/call"
+
 echo "All $pass tests passed."
