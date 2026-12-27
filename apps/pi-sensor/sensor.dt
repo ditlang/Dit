@@ -1,0 +1,13 @@
+# apps/pi-sensor/sensor.dt — Raspberry Pi / IoT sensor calibration & alert logic
+# Uses std/hal/adc.dt and std/hal/pwm.dt (pure Dit, works native, Linux ARM64, and no_std MCU).
+u std/hal/adc.dt +10
+u std/hal/pwm.dt +20
+
+# f1 sensor_mv(raw12, vref_mv) -> millivolts (overflow-safe K 64-bit mul-div)
+f1 ii>i c11 0 1
+
+# f2 fan_duty_pm(temp_c, warn_c, max_c) -> PWM duty permille (0..1000)
+f2 iii>i ~ < 0 1 #0 ~ > 0 2 #1000 ~ < 2 + 1 #1 #1000 c20 K - 0 1 #1000 - 2 1
+
+# f0 main() -> self-check output: mV(2048,3300), fan(50,40,80), fan(90,40,80)
+f0 >v@i S p c1 #2048 #3300 S p c2 #50 #40 #80 p c2 #90 #40 #80

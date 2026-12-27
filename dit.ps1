@@ -52,6 +52,7 @@ Dit — Windows PowerShell CLI (version 0.13.0-alpha)
   .\dit.ps1 new api [dir]                       Scaffold HTTP + SQLite API project
   .\dit.ps1 run <file.dt>                       Compile with ditc.ll + clang and run
   .\dit.ps1 build [--debug] [--lib|--plugin] <file.dt> [out]
+  .\dit.ps1 embedded <thumbv6m|thumbv7em|rv32imc|host> <file.dt> <out.o> [--sram 16|32|64]
 "@
     }
     "new" {
@@ -104,6 +105,40 @@ Dit — Windows PowerShell CLI (version 0.13.0-alpha)
         }
         if ($LASTEXITCODE -ne 0) { throw "clang failed" }
         Write-Host "built: $out"
+    }
+    "embedded" {
+        if ($Rest.Count -lt 3) { throw "usage: .\dit.ps1 embedded <thumbv6m|thumbv7em|rv32imc|host> <file.dt> <out.o> [--sram 16|32|64]" }
+        $target = $Rest[0]; $src = $Rest[1]; $out = $Rest[2]
+        $sramKb = 16
+        for ($i = 3; $i -lt $Rest.Count; $i++) {
+            if ($Rest[$i] -eq "--sram" -and ($i + 1) -lt $Rest.Count) { $sramKb = [int]$Rest[++$i] }
+        }
+        $slots = switch ($sramKb) { 16 { 4096 } 32 { 8192 } 64 { 16384 } default { throw "--sram must be 16, 32, or 64" } }
+        $ll = Emit-IR -Src $src -StripMain $true
+        $userFns = New-Object System.Collections.Generic.List[string]
+        $keep = $false
+        foreach ($line in (Get-Content -Path $ll)) {
+            if ($line -match '^define i32 @dit_f[0-9]+') { $keep = $true }
+            if ($keep) { $userFns.Add($line) }
+            if ($keep -and $line -match '^\}') { $keep = $false; $userFns.Add("") }
+        }
+        $nostd = (Get-Content -Path (Join-Path $Root "compiler/dit_nostd.ll") -Raw) -replace '4096', "$slots"
+        $nostdPath = Join-Path $BuildDir "emb_nostd.ll"
+        Set-Content -Path $nostdPath -Value ($nostd + "`n" + ($userFns -join "`n"))
+        $triple = switch ($target) {
+            "thumbv6m"  { "thumbv6m-none-eabi" }
+            "thumbv7em" { "thumbv7em-none-eabihf" }
+            "rv32imc"   { "riscv32-unknown-elf" }
+            "host"      { "" }
+            default     { throw "unsupported target '$target'" }
+        }
+        if ($triple) {
+            & clang "--target=$triple" -ffreestanding -nostdlib -Os -Wno-override-module -c -x ir $nostdPath -o $out
+        } else {
+            & clang -ffreestanding -nostdlib -Os -Wno-override-module -c -x ir $nostdPath -o $out
+        }
+        if ($LASTEXITCODE -ne 0) { throw "clang failed" }
+        Write-Host "built no_std object ($target, ${sramKb}KB SRAM): $out"
     }
     default {
         throw "unknown command '$Cmd' (run .\dit.ps1 help)"

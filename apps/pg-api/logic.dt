@@ -1,0 +1,11 @@
+# apps/pg-api/logic.dt — Pure Dit routing & validation for opt-in PostgreSQL (libpq) API
+# Compiled via `./dit build --lib apps/pg-api/logic.dt build/pg_logic.o` (zero bloat to core).
+
+# f0 route(method_byte, path_byte) -> 1:health, 2:metrics, 3:items_list, 4:items_create, 0:404
+f0 ii>i ~ = 0 #71 ~ = 1 #104 #1 ~ = 1 #109 #2 ~ = 1 #105 #3 #0 ~ = 0 #80 ~ = 1 #105 #4 #0 #0
+
+# f1 status_for(route_id) -> HTTP status code (200, 201, 404)
+f1 i>i ~ = 0 #0 #404 ~ = 0 #4 #201 #200
+
+# f2 valid_port(port) -> 1 if 1..65535 else 0
+f2 i>i ~ < 0 #1 #0 ~ > 0 #65535 #0 #1

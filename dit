@@ -123,6 +123,11 @@ EOF
                 src="$ROOT/build/desugared.dt"
                 ;;
         esac
+        if grep -qE '^T[0-9]+[[:space:]]|c[0-9]+<' "$src" 2>/dev/null; then
+            mkdir -p "$ROOT/build"
+            python3 -B "$ROOT/tools/dit-mono.py" "$src" > "$ROOT/build/mono.dt"
+            src="$ROOT/build/mono.dt"
+        fi
         if is_mac_arm64; then
             DIT="$BIN" sh "$ROOT/tools/dit-run.sh" "$src"
         else

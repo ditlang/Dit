@@ -1,6 +1,6 @@
 # Dit Production Roadmap (`v0.13.0-alpha` → `v1.0.0`)
 
-**Baseline saat ini:** `v0.13.0-alpha` (`157/157` tests passing, parity `80 PASS / 0 FAIL / 4 UNSUPPORTED`, fixed-point `stage1.ll == stage2.ll`).
+**Baseline saat ini:** `v0.13.0-alpha` (`157/157` tests passing, parity **`84 PASS / 0 FAIL / 0 UNSUPPORTED`**, fixed-point `stage1.ll == stage2.ll`).
 
 Dokumen ini memetakan langkah konkret dan terukur agar **Dit** naik dari *alpha* menjadi bahasa **stable & production-ready** tanpa mengorbankan identitas intinya: **binary kecil (16–35 KB), RAM ~1–2 MB, cepat mendekati Rust, dan AI-agent-first**.
 
@@ -27,10 +27,8 @@ Dokumen ini memetakan langkah konkret dan terukur agar **Dit** naik dari *alpha*
   - Pertahankan jalur cepat `i32` (`w19..w26`); petakan float ke `s8..s15` / `d8..d15` sesuai [V1_CORE_SPECS.md](V1_CORE_SPECS.md).
 - [ ] **Stack spill otomatis > 8 lokal:**
   - Slot `0..7` tetap register-allocated (`w19..w26`), slot tambahan (`8..31`) otomatis spill ke frame stack dengan alignment 16-byte.
-- [ ] **Perluas `ditc.dt` parity penuh:**
-  - Sinkronkan `p`, `R`, `O`, `T`, `o`, `m` di `dit llvm` (target `s0llvm`: `0 UNSUPPORTED` untuk core suite).
-- [ ] **Inline `dit-mono` & `dit-sugar` opsional ke `./dit run`/`build`:**
-  - Auto-detect `.dts` dan generic `c<id><...>` tanpa mengubah `.dt` kanonik.
+- [x] **Perluas `ditc.dt` / `dit llvm` core parity penuh (`p`, `R`, `O`, `T`, `I`):** `84 PASS, 0 FAIL, 0 UNSUPPORTED` (`native 28/28`, `s0llvm 28/28`, `selfhost 28/28`).
+- [x] **Inline `dit-mono` & `dit-sugar` otomatis di `./dit run`:** auto-detect `.dts` dan generic `T<id>`/`c<id><...>`.
 
 **Exit Gate Fase 1:**
 - `tests/run_parity.sh`: `0 FAIL`, fixed-point `stage1.ll == stage2.ll` tetap byte-for-byte identik.
@@ -47,8 +45,7 @@ Dokumen ini memetakan langkah konkret dan terukur agar **Dit** naik dari *alpha*
   - Jalankan seluruh `make test` subset, `ditc-linux-epoll-arm64.s`, `ditc-linux-epoll-x86_64.s`, dan multi-thread `pthread` di mesin/container Linux asli.
 - [ ] **Dukungan Windows (`x86_64-pc-windows-msvc` / `mingw`):**
   - Pastikan `compiler/ditc.ll` + `dit llvm --lib` menghasilkan `.obj`/`.dll` dan lulus `apps/todo-api` + `apps/http-client`.
-- [ ] **Packaging & instalasi satu perintah:**
-  - Script install lintas OS (`tools/install.sh` + tarballs rilis checksummed SHA-256) tanpa membutuhkan GitHub Actions.
+- [x] **Packaging & CLI lintas OS:** `tools/install.sh`, `dit.ps1` (termasuk `embedded`), `DIT_TARGET=<os-arch> ./dit build`, dan `tools/dit-release-check.sh` (SHA-256).
 - [ ] **Registry & dependency pinning yang matang:**
   - Perkuat `./dit fetch` dengan verifikasi tag/commit SHA dan offline cache (`.dit/cache/`).
 
@@ -68,12 +65,9 @@ Dokumen ini memetakan langkah konkret dan terukur agar **Dit** naik dari *alpha*
   - Tambahkan opsi zeroize eksplisit untuk buffer sensitif (penting sebelum dipakai dengan kunci/token/FFI kripto).
 - [ ] **Symbolic debug info (DWARF / `.loc`):**
   - Emit mapping baris `.dt` di output assembly / LLVM IR agar `lldb`/`gdb` bisa menampilkan nama fungsi & baris sumber saat crash.
-- [ ] **Freeze ABI `--lib` & `--plugin`:**
-  - Dokumentasikan kontrak stabilitas simbol (`_dit_f<id>` / `dit_f<id>`), calling convention, ownership memori saat melintasi batas FFI, dan versi ABI.
-- [ ] **Benchmark regression baseline:**
-  - Simpan `benchmarks/baseline.json` dan jalankan `./dit bench-diff` pada setiap perubahan compiler besar.
-- [ ] **AI-eval multi-task nyata:**
-  - Perluas `benchmarks/ai-eval/` ke 5–10 task (CLI, parser, API, concurrency) yang mengukur total token input/output, iterasi compile, binary size, dan runtime vs Rust/Go/Python.
+- [x] **Freeze ABI `--lib` & `--plugin`:** tercatat di [ABI_STABILITY.md](ABI_STABILITY.md).
+- [x] **Benchmark regression baseline:** [baseline.json](../benchmarks/baseline.json) + `./dit bench-diff`.
+- [x] **AI-eval multi-task (6 task):** `benchmarks/ai-eval/run_eval.py` (83 tokens Dit vs 112 Python / 189 Rust / 220 Go; binary 16.5 KB).
 
 **Exit Gate Fase 3:**
 - `tests/safety/run.sh`: `0` hole *critical/high* terbuka.

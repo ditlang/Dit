@@ -130,7 +130,9 @@ Start with [`skills/dit/SKILL.md`](skills/dit/SKILL.md) or `./dit guide`.
 
 - [`apps/py-accel/`](apps/py-accel/) — **16.5 KB** Dit `.dylib` micro-plugin called from Python `ctypes` (**9.3×–10.9× faster** than pure Python)
 - [`apps/todo-api/`](apps/todo-api/) — Cross-platform Todo List REST API + SQLite (`--lib`, **35.0 KB** binary, **1,936 KB** RSS, graceful `SIGTERM`, `/metrics`, `TODO_LOG=1`; optimized Keep-Alive: **28,945** `/health`, **29,506** `POST`, **20,401** `GET /todos` req/s)
+- [`apps/pg-api/`](apps/pg-api/) — Opt-in PostgreSQL (`libpq`) HTTP/1.1 API sample via Dit `--lib`
 - [`apps/http-client/`](apps/http-client/) — HTTP/HTTPS (TLS) client via Dit `--lib` + `libcurl` (**34 KB** binary)
+- [`apps/pi-sensor/`](apps/pi-sensor/) — Raspberry Pi / IoT sensor sample using `std/hal/` ADC + PWM helpers
 - [`examples/fast_api.dt`](examples/fast_api.dt) — Pure-Dit pre-fork HTTP/1.1 JSON API (**16.6 KB** binary, zero C)
 
 ## Benchmarks
