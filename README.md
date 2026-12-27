@@ -44,7 +44,7 @@ Dit uses three lossless views of the same program:
 ./dit run examples/hello.dt              # check -> compile -> link -> run (auto-builds build/dit)
 ./dit build examples/hello.dt            # build native binary (build/hello)
 ./dit build --lib examples/math.dt       # build library object (.o) without _main
-./dit test                               # runs all 130 end-to-end tests
+./dit test                               # runs all 139 end-to-end tests
 ./dit watch examples/app.dt              # native kqueue hot-reload watcher
 ```
 
@@ -135,9 +135,10 @@ f0 >v@i S [#0 #42 S [#1 #58 p +]#0 ]#1            # bounds-checked array -> 100
   - `compiler/ditc.ll` — committed portable LLVM IR bootstrap
   - `compiler/ditc-linux-arm64.dt` — pure Linux AArch64 ELF64 backend
   - `compiler/ditc-linux-x86_64.dt` — pure Linux x86_64 ELF64 backend
-  - `tools/dit-watch.s` — native `kqueue` file watcher · `tools/dit-lsp.py` — minimal stdio LSP · `tools/dit-pkg.sh` — module helper
-  - `std/string.dt`, `std/hashmap.dt`, `std/i64.dt`, `std/fixed.dt`, `std/result.dt`, `std/task.dt` — standard library modules
-  - [SPEC.md](SPEC.md) — language spec · [ROADMAP.md](ROADMAP.md) — progress · [docs/DESIGN_V1.md](docs/DESIGN_V1.md) — v1.0 design
+  - `tools/dit-watch.s` — native `kqueue` file watcher · `tools/dit-lsp.py` — minimal stdio LSP · `tools/dit-pkg.sh` — module helper · `tools/dit-sugar.py` — ergonomic preprocessor · `tools/dit-mono.py` — generics/traits monomorphizer · `tools/dit-bench.py` — live benchmark harness
+  - `std/` — `string.dt`, `string_u8.dt`, `hashmap.dt`, `matrix.dt`, `freelist.dt`, `rc.dt`, `borrow.dt`, `typed_struct.dt`, `http.dt`, `json.dt`, `utf8.dt`, `float_soft.dt`, `i64.dt`, `fixed.dt`, `result.dt`, `task.dt`
+  - `apps/todo-api/` — cross-platform Todo List REST API + SQLite sample app (`--lib` C-ABI FFI)
+  - [SPEC.md](SPEC.md) — language spec · [ROADMAP.md](ROADMAP.md) — progress · [docs/DESIGN_V1.md](docs/DESIGN_V1.md) — v1.0 design · [docs/V1_CORE_SPECS.md](docs/V1_CORE_SPECS.md) — core specs
 
 ## Benchmarks
 
@@ -145,38 +146,39 @@ Measured on **Apple Silicon (macOS ARM64)**. Workloads A & B report best of 7 ru
 
 ### Workload A — Recursion `sum_to(10000, 0) × 5000`
 
-| Compiler | Source | Binary | Runtime | Rating |
-|---|---:|---:|---:|---:|
-| Dit native (`build/dit`) | 105 B | 16.5 KB | 6.03 ms | ★★★★★ |
-| Rust (`-O`) | 137 B | 456.5 KB | 6.32 ms | ★★★★☆ |
-| Go (`1.26.4`) | 172 B | 2,434.1 KB | 266.43 ms | ★★☆☆☆ |
+| Compiler | Binary | Runtime | Rating |
+|---|---:|---:|---:|
+| `ditc` + `clang -O3` | 32.7 KB | 3.10 ms | ★★★★★ |
+| Dit native (`build/dit`) | 16.5 KB | 3.11 ms | ★★★★★ |
+| Rust (`-O`) | 456.1 KB | 4.05 ms | ★★★★☆ |
+| Go (`1.26.4`) | 2,434.1 KB | 263.02 ms | ★★☆☆☆ |
 
 ### Workload B — Tight `while` loop `sum(1..10000) × 500`
 
-| Compiler | Source | Binary | Runtime | Rating |
-|---|---:|---:|---:|---:|
-| ditc (self-hosted) + `clang -O3` | 103 B | 32.7 KB | 5.67 ms | ★★★★★ |
-| Rust (`-O`) | 121 B | 456.5 KB | 6.61 ms | ★★★★☆ |
-| Dit native (`build/dit`) | 103 B | 16.5 KB | 8.38 ms | ★★★★☆ |
-| Go (`1.26.4`) | 131 B | 2,434.0 KB | 10.36 ms | ★★★☆☆ |
+| Compiler | Binary | Runtime | Rating |
+|---|---:|---:|---:|
+| `ditc` + `clang -O3` | 32.7 KB | 3.12 ms | ★★★★★ |
+| Rust (`-O`) | 456.1 KB | 4.23 ms | ★★★★☆ |
+| Dit native (`build/dit`) | 16.5 KB | 5.58 ms | ★★★★☆ |
+| Go (`1.26.4`) | 2,434.1 KB | 7.43 ms | ★★★☆☆ |
 
 ### Workload C — Dynamic `Vec(1000)` push+sum × 200 (RAII scope `k`, Peak RSS)
 
-| Compiler | Source | Binary | Peak RSS | Runtime | Rating |
-|---|---:|---:|---:|---:|---:|
-| ditc + `clang -O3` | 166 B | 33.5 KB | 1,376 KB | 7.84 ms | ★★★★★ |
-| Dit native (`tail-ext`) | 166 B | 16.5 KB | 1,376 KB | 7.98 ms | ★★★★★ |
-| Rust (`-O`) | 187 B | 456.4 KB | 1,520 KB | 8.86 ms | ★★★★☆ |
-| Go (`1.26.4`) | 197 B | 2,434.1 KB | 4,192 KB | 10.36 ms | ★★★☆☆ |
+| Compiler | Binary | Peak RSS | Runtime | Rating |
+|---|---:|---:|---:|---:|
+| `ditc` + `clang -O3` | 32.9 KB | 1,360 KB | 7.64 ms | ★★★★★ |
+| Dit native (`tail-ext`) | 16.5 KB | 1,360 KB | 10.60 ms | ★★★★☆ |
+| Rust (`-O`) | 456.4 KB | 1,648 KB | 11.52 ms | ★★★★☆ |
+| Go (`1.26.4`) | 2,434.1 KB | 6,848 KB | 12.31 ms | ★★★☆☆ |
 
 ### Workload D — Dynamic `Vec(16 → 200,000 i32)` (~800 KB, > 256 KB, Peak RSS)
 
-| Compiler | Source | Binary | Peak RSS | Runtime | Rating |
-|---|---:|---:|---:|---:|---:|
-| ditc + `clang -O3` | 130 B | 33.5 KB | 2,160 KB | 6.77 ms | ★★★★★ |
-| Dit native (`tail-ext`) | 130 B | 16.5 KB | 2,144 KB | 8.50 ms | ★★★★★ |
-| Rust (`-O`) | 169 B | 456.4 KB | 2,384 KB | 12.15 ms | ★★★★☆ |
-| Go (`1.26.4`) | 175 B | 2,434.1 KB | 8,912 KB | 12.06 ms | ★★★☆☆ |
+| Compiler | Binary | Peak RSS | Runtime | Rating |
+|---|---:|---:|---:|---:|
+| `ditc` + `clang -O3` | 32.9 KB | 2,160 KB | 9.88 ms | ★★★★★ |
+| Rust (`-O`) | 456.4 KB | 2,384 KB | 11.12 ms | ★★★★☆ |
+| Go (`1.26.4`) | 2,434.1 KB | 9,008 KB | 12.33 ms | ★★★☆☆ |
+| Dit native (`tail-ext`) | 16.5 KB | 2,128 KB | 12.77 ms | ★★★★☆ |
 
 ### Workload E — HTTP/1.1 JSON API (`fast_api.dt`, zero-copy `Q`, 4 pre-fork workers + Keep-Alive)
 
@@ -188,11 +190,22 @@ Raw TCP loopback, `TCP_NODELAY`, `-dead_strip` + `strip -x`, median of 5 runs (i
 | Rust `std::net` (thr KA) | 501.6 KB | 21,706 req/s | 0.036 / 0.114 ms | 26,340 req/s | 1,552 KB (1p) | ★★★★★ |
 | Go `net/http` (grtn KA) | 7,748.0 KB | 15,814 req/s | 0.058 / 0.192 ms | 16,865 req/s | 18,256 KB (1p) | ★★★☆☆ |
 
+### Workload F — Todo List HTTP/1.1 + SQLite (`apps/todo-api`, `:memory:`)
+
+`Connection: close`, 500× `GET /todos` & 200× `POST /todos` (3 seeded rows):
+
+| Server | Binary | GET `/todos` | p50 / p99 | POST `/todos` | RSS | Rating |
+|---|---:|---:|---:|---:|---:|---:|
+| Rust + SQLite (`-O`) | 499.4 KB | 5,326 req/s | 0.150 / 0.516 ms | 6,290 req/s | 2,288 KB | ★★★★★ |
+| Dit + SQLite (`--lib`) | 35.4 KB | 4,930 req/s | 0.164 / 0.611 ms | 6,242 req/s | 1,936 KB | ★★★★★ |
+| Go `net/http` + SQLite | 7,889.5 KB | 4,159 req/s | 0.179 / 0.918 ms | 5,708 req/s | 14,656 KB | ★★★☆☆ |
+| Python `http.server` + `sqlite3` | *script* | 4,111 req/s | 0.232 / 0.608 ms | 4,224 req/s | 22,368 KB | ★★☆☆☆ |
+
 > *Note:* On `sum_to`, Dit native triggers its `O(1)` closed-form reduction (matching LLVM's Gauss-series optimization on Rust). On the raw `while` loop, `Dit native` runs all 5M iterations directly using fused register peepholes (`try_emit_fused_while_cond` + `try_emit_fused_let`, zero LLVM), beating Go in a 16.8 KB binary, while `ditc` + `clang -O3` gets full LLVM `-O3` optimization. On dynamic `Vec` workloads, `dit_mem` uses OS virtual address reservation (512 MB `PROT_NONE`, zero physical RAM overhead) with in-place `mprotect` commits and tail-extend (`ptr + cap == dit_hp`). On HTTP/1.1, `fast_api.dt` (753 B source) uses zero-copy `Q` sends directly from `__TEXT,__const` and pre-forks 4 OS workers sharing the listening socket with zero C/libc (note: Go `net/http` includes a full HTTP/1.1+HTTP/2+TLS stack).
 
 ## Status
 
-Dit is an active **alpha (`v0.13.0-alpha`)** with **124/124 end-to-end tests passing**. It is not yet recommended for production workloads.
+Dit is an active **alpha (`v0.13.0-alpha`)** with **139/139 end-to-end tests passing**. It is not yet recommended for production workloads.
 
 ## License
 
