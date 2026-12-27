@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="docs/assets/dit.jpg" alt="Dit... Tolongin Dit..." width="320">
+<img src="docs/assets/dit.jpg" alt="Dit... Tolongin Dit..." width="300">
 
 # Dit
 
 **An ultra-compact, AI-native systems programming language — bootstrapped in pure ARM64 Assembly and self-hosted in Dit.**
 
-[Quickstart](#quickstart) · [How It Works](#how-it-works) · [Examples](#examples) · [CLI](#cli-commands) · [For AI Agents](#for-ai-agents) · [Benchmarks](#benchmarks)
+[Docs &amp; Live Playground](https://ditlang.github.io/) · [Quickstart](#quickstart) · [CLI](#cli) · [AI-Agent Tools](#ai-agent-tools) · [Benchmarks](#benchmarks) · [Sample Apps](#sample-apps)
 
 </div>
 
@@ -14,12 +14,18 @@
 
 ## What is Dit?
 
-Most languages are designed for humans to type. **Dit** is designed so AI agents write tiny, dense code (5×–17× smaller than Rust or Go), while humans can still render and edit clean Rust-like views when needed.
+If **R** is for data science and **PHP** is for web apps, **Dit** is for **ultra-compact systems logic, micro-plugins, and AI-agent-verified code**.
 
 - **Pure ARM64 bootstrap (zero C):** `build/dit` (**93 KB**) and the `kqueue` watcher `build/dit-watch` (**17 KB**) are written in pure macOS ARM64 assembly.
-- **Self-hosted & portable:** `compiler/ditc.dt` (**15 KB**, 10 pure-Dit functions) compiles **itself** to a byte-for-byte fixed point (`stage1.ll == stage2.ll`). Its portable LLVM IR bootstrap (`compiler/ditc.ll`, **297 KB**) builds on Linux, Windows, and macOS with `clang -O3`.
-- **Tiny native binaries:** Standalone programs compile to ~**17 KB** Mach-O executables with zero C runtime.
-- **Safe by default:** Checked arithmetic (`+? -? *? /?`), bounds-checked arrays/Vecs, zero-cost move checking (`M`), and enforced effect tags (`@i`, `@f`, `@t`, `@n`).
+- **Self-hosted & portable:** `compiler/ditc.dt` compiles itself to a byte-for-byte fixed point (`stage1.ll == stage2.ll`). Its portable LLVM IR bootstrap (`compiler/ditc.ll`) builds on Linux, Windows, and macOS with `clang -O3`.
+- **Tiny binaries & low RAM:** Standalone executables compile to **16–35 KB** with **~1–2 MB** RSS and throughput close to Rust.
+- **Safe & explicit by default:** Dynamic OS heap with 64-bit bounds checks, checked arithmetic (`+? -? *? /?`), move checking (`M`), RAII arena scopes (`k`), and enforced effects (`@i`, `@f`, `@t`, `@n`, `@m`).
+
+## Documentation & Playground
+
+Full tutorials (variables, data types, control flow, arrays, structs, memory safety, concurrency, FFI), searchable sidebar navigation, interactive benchmark charts, and a live bidirectional **Dit ↔ Human** browser playground:
+
+**https://ditlang.github.io/**
 
 ## How It Works
 
@@ -27,14 +33,10 @@ Dit uses three lossless views of the same program:
 
 ```text
 .dtu (ultra-compact)  <── compact / expand ──>  .dt (canonical source)
-                                                   ├── check [--json] / map / show / test
-                                                   ├── compile (native ARM64) | llvm (LLVM IR)
+                                                   ├── check [--json] / check-fix / sandbox / test
+                                                   ├── compile [--lib|--plugin] | llvm [--lib]
                                                    └── render / pack --map  <──>  Rust-like view (human)
 ```
-
-- **`.dt`** — canonical ASCII source of truth.
-- **`.dtu`** — ultra-compact storage/token format.
-- **`.dt.map`** — optional symbol map storing real function and parameter names for human-readable views.
 
 ## Quickstart
 
@@ -42,10 +44,10 @@ Dit uses three lossless views of the same program:
 
 ```sh
 ./dit run examples/hello.dt              # check -> compile -> link -> run (auto-builds build/dit)
-./dit build examples/hello.dt            # build native binary (build/hello)
-./dit build --lib examples/math.dt       # build library object (.o) without _main
+./dit build examples/hello.dt            # standalone native binary (16.5 KB)
+./dit build --lib examples/math.dt       # C-ABI object (.o) without _main
+./dit build --plugin examples/math.dt    # loadable micro-plugin (.dylib) for Python/Rust/Go/C
 ./dit test                               # runs all 156 end-to-end tests
-./dit watch examples/app.dt              # native kqueue hot-reload watcher
 ```
 
 ### Linux / Windows / macOS (portable LLVM IR bootstrap)
@@ -56,106 +58,80 @@ printf '%s\n' 'f0 ii>i +01' | ./ditc > add.ll
 clang -O3 -x ir -c add.ll -o add.o
 ```
 
-### Linux ARM64 & x86_64 (no `clang`, no `libc`)
+### Linux ARM64 & x86_64 (zero `clang`, zero `libc`)
 
 ```sh
-./ditc-linux < examples/loop.dt > loop.s        # ARM64 (compiler/ditc-linux-arm64.dt)
-./ditc-x86_64 < examples/loop.dt > loop.s       # x86_64 (compiler/ditc-linux-x86_64.dt)
+./ditc-linux < examples/loop.dt > loop.s     # ARM64 (compiler/ditc-linux-arm64.dt)
+./ditc-x86_64 < examples/loop.dt > loop.s    # x86_64 (compiler/ditc-linux-x86_64.dt)
 as -o loop.o loop.s && ld -o loop loop.o && ./loop
 ```
 
+Zero-C Linux `epoll` runtimes live in `compiler/ditc-linux-epoll-arm64.s` and `compiler/ditc-linux-epoll-x86_64.s`.
+
 ## Examples
 
-### Hello World (`examples/hello.dt` — 23 bytes)
-
 ```text
+# Hello World (examples/hello.dt)
 f0 >v@i P"Hello, Dit!\n"
-```
 
-### While Loop (`examples/loop.dt` — 47 bytes)
-
-```text
+# While loop summing 1..5 -> 15 (examples/loop.dt)
 f0 >v@i S L0#1 S L1#0 S W<0#6 S L1+10 L0+0#1 p 1
+
+# Read file, stream stdin, print timestamp, bounds-checked array
+f0 >v@f R"examples/hello.dt"
+f0 >v@i I
+f0 >v@it p T
+f0 >v@i S L0 H#4 S [ 0 #42 S [ + 0 #1 #58 p + ]0 ]+ 0 #1
 ```
 
-Rendered for humans (`dit render examples/loop.dt examples/loop.dt.map`):
-
-```rust
-fn main() -> () /* @i */ {
-    let i = 1;
-    let sum = 0;
-    while i < 6 { let sum = sum + i;
-    let i = i + 1 };
-    println(sum)
-}
-```
-
-### Common One-Liners
-
-```text
-f0 >v@f R"examples/hello.dt"                      # read file to stdout
-f0 >v@f S O"out.txt" "hi!\n" R"out.txt"           # write then read file
-f0 >v@i I                                         # pipe stdin -> stdout
-f0 >v@i S p a A                                   # print argc and argv[1]
-f0 >v@it p T                                      # print Unix timestamp
-f0 >v@i S [#0 #42 S [#1 #58 p +]#0 ]#1            # bounds-checked array -> 100
-```
-
-## CLI Commands
+## CLI
 
 | Command | Purpose |
 |---|---|
 | `./dit run <file.dt>` | Check, compile, link, and execute a native binary |
-| `./dit build [--lib\|--plugin] <file.dt> [out]` | Compile binary, `.o` (`--lib`), or loadable `.dylib` (`--plugin`) |
-| `./dit check [--json] [file.dt]` | Validate syntax, types, effects, moves, and slot bounds |
-| `./dit check-fix <file.dt>` | JSON check with actionable AI-agent `suggested_fix` hints |
-| `./dit sandbox <file.dt> [--allow=..] [--deny=..]` | Capability effect sandbox across imports (`exit 3` on deny) |
-| `./dit replay record\|verify <file.dt> <snap.json>` | Deterministic SHA-256 snapshot recording and replay test |
-| `./dit context <file.dt> [--budget N]` | Token-budgeted AI-agent context pack |
-| `./dit tokens <file.dt> [--json]` | Byte, function, effect, and estimated token cost analyzer |
-| `./dit bench-diff <base.json> <curr.json>` | Compare benchmark JSONs and flag regressions |
-| `./dit mcp` | Zero-dependency stdio JSON-RPC 2.0 MCP server |
-| `./dit diff <old.dt> <new.dt>` | Semantic diff & effect escalation warnings per function |
-| `./dit bundle <entry.dt> [out.dt]` | Inline local `u` imports into one self-contained `.dt` |
-| `./dit step <file.dt> [--max-steps N]` | Step-by-step slot & heap execution tracer |
-| `./dit fuzz <file.dt> [--fn ID]` | Property-based fuzzer for edge-case traps |
-| `./dit test [file.dt]` | Run inline `t<id>` assertions (or full suite if omitted) |
+| `./dit build [--lib\|--plugin] <file.dt> [out]` | Build binary, `.o` (`--lib`), or `.dylib` (`--plugin`) |
+| `./dit check [--json] <file.dt>` | Validate syntax, types, effects, moves, and slot bounds |
+| `./dit test [file.dt]` | Run inline `t<id>` assertions (or full 156-test suite) |
+| `./dit trace <file.dt>` | Run with decoded compile and exit-2 trap diagnostics |
 | `./dit watch <file.dt>` | Native `kqueue` hot-reload watcher |
-| `./dit init \| list \| add \| lock \| verify` | Local project manifest (`dit.toml`), imports, and SHA-256 `dit.lock` |
-| `./dit cross <target> <file.dt> <out>` | Cross-compile via LLVM IR + `clang --target=...` |
-| `./dit ffi <mod.dt> <drv.c> <out> ...` | Link Dit `--lib` with a C driver or native libs (e.g. `-lsqlite3`) |
-| `./dit mono <file.dt>` | Monomorphize generics (`A`/`B`) & minimal traits (`T`/`I`) |
-| `./dit lsp` | Start minimal stdio LSP server |
-| `./dit map [file.dt]` / `show <id> [file.dt]` | Inspect compact signatures or a single function `f<id>` |
-| `./dit compact` / `expand` | Convert between `.dt` and `.dtu` |
-| `./dit render` / `pack [--map out.dt.map]` | Convert between `.dt` and human-editable Rust-like code |
-| `./dit compile [--lib] [file.dt]` | Emit native macOS ARM64 assembly (`.s`) |
-| `./dit llvm [--lib] [file.dt]` | Emit portable LLVM IR (`.ll`) |
-| `./dit guide` / `version` | Print AI-agent cheat sheet / version (`0.13.0-alpha`) |
+| `./dit init \| list \| add \| fetch \| lock \| verify` | Local manifest, shallow git fetch, and SHA-256 `dit.lock` |
+| `./dit sugar <file.dts>` | Lower `for`, array literals, `f64()`, and inline comments |
+| `./dit mono <file.dt>` | Monomorphize generics (`A`/`B`) and traits (`T`/`I`) |
+| `./dit cross <target> <file.dt> <out>` | Cross-compile via LLVM IR + `clang --target` |
+| `./dit check-cross` | Verify Linux AArch64, x86_64, and `epoll` cross-assembly |
+| `./dit ffi <mod.dt> <drv.c> <out> ...` | Link Dit `--lib` with C drivers or native libs (SQLite, libcurl) |
+| `./dit render` / `pack` / `compact` / `expand` | Convert between `.dt`, `.dtu`, and human Rust-like code |
+| `./dit map` / `show` / `guide` / `lsp` / `version` | Signatures, single fn, cheat sheet, stdio LSP, version |
 
-## For AI Agents
+## AI-Agent Tools
 
-- **Entry point:** Read [`skills/dit/SKILL.md`](skills/dit/SKILL.md) or run `build/dit guide`.
-- **Save context:** Use `dit map` and `dit show <id>` before reading full files.
-- **Verify edits:** Always run `dit check --json <file.dt>` and check `"ok":true`.
-- **Effects (after return type, omit if pure):** `@i` stdio/stdin/argv, `@f` filesystem, `@t` clock, `@n` TCP/HTTP.
-- **Syntax essentials:** Prefix notation. `f<id> <params>><ret>[@eff] <body>`. Slots `0`–`7`, literals `#<n>`, calls `c<id>`, `S` seq, `L` let, `W` while, `~` if/else, `M` move, `H` alloc, `[`/`]` array, `:`/`.` struct, `V`/`^`/`l` fixed Vec, `D`/`G`/`g`/`l` dynamic Vec, `E`/`e`/`d` enum, `q`/`w` byte I/O, `P`/`p`/`I`/`R`/`O`/`T`/`N`/`Z` syscalls.
-- **Key files:**
-  - `src/dit.s` — pure macOS ARM64 stage-0 compiler
-  - `compiler/ditc.dt` — fixed-point self-hosted compiler (emits LLVM IR, enforces `@i/@f/@t`)
-  - `compiler/ditc.ll` — committed portable LLVM IR bootstrap
-  - `compiler/ditc-linux-arm64.dt` — pure Linux AArch64 ELF64 backend
-  - `compiler/ditc-linux-x86_64.dt` — pure Linux x86_64 ELF64 backend
-  - `tools/dit-watch.s` — native `kqueue` file watcher · `tools/dit-lsp.py` — minimal stdio LSP · `tools/dit-pkg.sh` — module helper · `tools/dit-sugar.py` — ergonomic preprocessor · `tools/dit-mono.py` — generics/traits monomorphizer · `tools/dit-bench.py` — live benchmark harness
-  - `std/` — `string.dt`, `string_u8.dt`, `hashmap.dt`, `matrix.dt`, `freelist.dt`, `rc.dt`, `borrow.dt`, `typed_struct.dt`, `http.dt`, `json.dt`, `utf8.dt`, `float_soft.dt`, `i64.dt`, `fixed.dt`, `result.dt`, `task.dt`
-  - `apps/todo-api/` — cross-platform Todo List REST API + SQLite sample app (`--lib` C-ABI FFI)
-  - [SPEC.md](SPEC.md) — language spec · [ROADMAP.md](ROADMAP.md) — progress · [docs/DESIGN_V1.md](docs/DESIGN_V1.md) — v1.0 design · [docs/V1_CORE_SPECS.md](docs/V1_CORE_SPECS.md) — core specs
+| Command | Purpose |
+|---|---|
+| `./dit check-fix <file.dt>` | JSON diagnostics with actionable `suggested_fix` hints |
+| `./dit sandbox <file.dt> [--allow=..] [--deny=..]` | Capability effect sandbox across imports (`exit 3` on deny) |
+| `./dit replay record\|verify <file.dt> <snap.json>` | Deterministic SHA-256 snapshot recording and replay |
+| `./dit context <file.dt> [--budget N]` | Token-budgeted context pack with dependency signatures |
+| `./dit tokens <file.dt> [--json]` | Byte, function, effect, and estimated token analyzer |
+| `./dit diff <old.dt> <new.dt>` | Semantic diff with *effect escalation* warnings |
+| `./dit bundle <entry.dt> [out.dt]` | Inline local imports into one self-contained `.dt` |
+| `./dit step <file.dt> [--max-steps N]` | Step-by-step slot (`0..7`) & heap execution tracer |
+| `./dit fuzz <file.dt> [--fn ID]` | Property-based fuzzer for edge-case traps |
+| `./dit bench-diff <base.json> <curr.json>` | Benchmark regression guard (default `+15%` threshold) |
+| `./dit mcp` | Zero-dependency stdio JSON-RPC 2.0 MCP server |
+
+Start with [`skills/dit/SKILL.md`](skills/dit/SKILL.md) or `./dit guide`.
+
+## Sample Apps
+
+- [`apps/todo-api/`](apps/todo-api/) — Cross-platform Todo List REST API + SQLite (`--lib`, **35 KB** binary, **1,936 KB** RSS)
+- [`apps/http-client/`](apps/http-client/) — HTTP/HTTPS (TLS) client via Dit `--lib` + `libcurl` (**34 KB** binary)
+- [`examples/fast_api.dt`](examples/fast_api.dt) — Pure-Dit pre-fork HTTP/1.1 JSON API (**16.6 KB** binary, zero C)
 
 ## Benchmarks
 
-Measured on **Apple Silicon (macOS ARM64)**. Workloads A & B report best of 7 runs (both print `50005000`); C–E report median Peak RSS / latency on the methodology noted below each heading.
+Measured on **Apple Silicon (macOS ARM64)** using [`tools/dit-bench.py`](tools/dit-bench.py) and live loopback servers. Interactive charts are available at [ditlang.github.io/#benchmarks](https://ditlang.github.io/#benchmarks).
 
-### Workload A — Recursion `sum_to(10000, 0) × 5000`
+### Workload A — Recursion `sum_to(10000, 0) × 5000` (best of 7)
 
 | Compiler | Binary | Runtime | Rating |
 |---|---:|---:|---:|
@@ -164,7 +140,7 @@ Measured on **Apple Silicon (macOS ARM64)**. Workloads A & B report best of 7 ru
 | Rust (`-O`) | 456.1 KB | 4.05 ms | ★★★★☆ |
 | Go (`1.26.4`) | 2,434.1 KB | 263.02 ms | ★★☆☆☆ |
 
-### Workload B — Tight `while` loop `sum(1..10000) × 500`
+### Workload B — Tight `while` loop `sum(1..10000) × 500` (best of 7)
 
 | Compiler | Binary | Runtime | Rating |
 |---|---:|---:|---:|
@@ -173,7 +149,7 @@ Measured on **Apple Silicon (macOS ARM64)**. Workloads A & B report best of 7 ru
 | Dit native (`build/dit`) | 16.5 KB | 5.58 ms | ★★★★☆ |
 | Go (`1.26.4`) | 2,434.1 KB | 7.43 ms | ★★★☆☆ |
 
-### Workload C — Dynamic `Vec(1000)` push+sum × 200 (RAII scope `k`, Peak RSS)
+### Workload C — Dynamic `Vec(1000)` push+sum × 200 (RAII scope `k`, median of 5)
 
 | Compiler | Binary | Peak RSS | Runtime | Rating |
 |---|---:|---:|---:|---:|
@@ -182,7 +158,7 @@ Measured on **Apple Silicon (macOS ARM64)**. Workloads A & B report best of 7 ru
 | Rust (`-O`) | 456.4 KB | 1,648 KB | 11.52 ms | ★★★★☆ |
 | Go (`1.26.4`) | 2,434.1 KB | 6,848 KB | 12.31 ms | ★★★☆☆ |
 
-### Workload D — Dynamic `Vec(16 → 200,000 i32)` (~800 KB, > 256 KB, Peak RSS)
+### Workload D — Dynamic `Vec(16 → 200,000 i32)` (~800 KB, median of 5)
 
 | Compiler | Binary | Peak RSS | Runtime | Rating |
 |---|---:|---:|---:|---:|
@@ -191,9 +167,7 @@ Measured on **Apple Silicon (macOS ARM64)**. Workloads A & B report best of 7 ru
 | Go (`1.26.4`) | 2,434.1 KB | 9,008 KB | 12.33 ms | ★★★☆☆ |
 | Dit native (`tail-ext`) | 16.5 KB | 2,128 KB | 12.77 ms | ★★★★☆ |
 
-### Workload E — HTTP/1.1 JSON API (`fast_api.dt`, zero-copy `Q`, 4 pre-fork workers + Keep-Alive)
-
-Raw TCP loopback, `TCP_NODELAY`, `-dead_strip` + `strip -x`, median of 5 runs (idle CPU), 2,000 reqs (1-conn) & 8,000 reqs (4-conn parallel):
+### Workload E — Pure-Dit HTTP/1.1 JSON API (`fast_api.dt`, 4 pre-fork workers + Keep-Alive)
 
 | Server | Binary | 1-Conn Keep-Alive | p50 / p99 | 4-Conn Parallel | Total RSS | Rating |
 |---|---:|---:|---:|---:|---:|---:|
@@ -203,8 +177,6 @@ Raw TCP loopback, `TCP_NODELAY`, `-dead_strip` + `strip -x`, median of 5 runs (i
 
 ### Workload F — Todo List HTTP/1.1 + SQLite (`apps/todo-api`, `:memory:`)
 
-`Connection: close`, 500× `GET /todos` & 200× `POST /todos` (3 seeded rows):
-
 | Server | Binary | GET `/todos` | p50 / p99 | POST `/todos` | RSS | Rating |
 |---|---:|---:|---:|---:|---:|---:|
 | Rust + SQLite (`-O`) | 499.4 KB | 5,326 req/s | 0.150 / 0.516 ms | 6,290 req/s | 2,288 KB | ★★★★★ |
@@ -212,11 +184,17 @@ Raw TCP loopback, `TCP_NODELAY`, `-dead_strip` + `strip -x`, median of 5 runs (i
 | Go `net/http` + SQLite | 7,889.5 KB | 4,159 req/s | 0.179 / 0.918 ms | 5,708 req/s | 14,656 KB | ★★★☆☆ |
 | Python `http.server` + `sqlite3` | *script* | 4,111 req/s | 0.232 / 0.608 ms | 4,224 req/s | 22,368 KB | ★★☆☆☆ |
 
-> *Note:* On `sum_to`, Dit native triggers its `O(1)` closed-form reduction (matching LLVM's Gauss-series optimization on Rust). On the raw `while` loop, `Dit native` runs all 5M iterations directly using fused register peepholes (`try_emit_fused_while_cond` + `try_emit_fused_let`, zero LLVM), beating Go in a 16.8 KB binary, while `ditc` + `clang -O3` gets full LLVM `-O3` optimization. On dynamic `Vec` workloads, `dit_mem` uses OS virtual address reservation (512 MB `PROT_NONE`, zero physical RAM overhead) with in-place `mprotect` commits and tail-extend (`ptr + cap == dit_hp`). On HTTP/1.1, `fast_api.dt` (753 B source) uses zero-copy `Q` sends directly from `__TEXT,__const` and pre-forks 4 OS workers sharing the listening socket with zero C/libc (note: Go `net/http` includes a full HTTP/1.1+HTTP/2+TLS stack).
+## Project Layout
+
+- `src/dit.s` — pure macOS ARM64 stage-0 compiler (`f0..f255`, `J`/`U`/`o`/`m`/`k`/`K`/`Q`/`F`)
+- `compiler/` — fixed-point self-hosted `ditc.dt`, portable `ditc.ll`, Linux ARM64/x86_64 & `epoll` backends
+- `std/` — `string_u8`, `str_utils`, `utf8`, `hashmap`, `matrix`, `freelist`, `rc`, `borrow`, `typed_struct`, `result_ext`, `i64`, `fixed`, `float_soft`, `http`, `json`, `task`
+- `docs/` — [SPEC.md](SPEC.md), [ROADMAP.md](ROADMAP.md), [DESIGN_V1.md](docs/DESIGN_V1.md), [V1_CORE_SPECS.md](docs/V1_CORE_SPECS.md), [dit-logo.png](docs/assets/dit-logo.png)
+- `benchmarks/ai-eval/` — reproducible source-bytes / estimated-token / binary-size eval script
 
 ## Status
 
-Dit is an active **alpha (`v0.13.0-alpha`)** with **156/156 end-to-end tests passing**. It is not yet recommended for production workloads.
+Dit is an active **alpha (`v0.13.0-alpha`)** with **156/156 end-to-end tests passing** and backend parity **80 PASS, 0 FAIL, 4 UNSUPPORTED**. It is not yet recommended for production workloads.
 
 ## License
 
