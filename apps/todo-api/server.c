@@ -76,9 +76,9 @@ static void send_json(sock_t cfd, int status, const char *body, int keep_alive) 
     send_text(cfd, status, "application/json", body, keep_alive);
 }
 
-static size_t json_escape(const char *src, char *dst, size_t dst_sz) {
+static size_t json_escape_n(const char *src, size_t len, char *dst, size_t dst_sz) {
     size_t j = 0;
-    for (size_t i = 0; src && src[i] && j + 2 < dst_sz; i++) {
+    for (size_t i = 0; i < len && j + 2 < dst_sz; i++) {
         unsigned char c = (unsigned char)src[i];
         if (c == '"' || c == '\\') {
             dst[j++] = '\\';
@@ -89,6 +89,27 @@ static size_t json_escape(const char *src, char *dst, size_t dst_sz) {
             dst[j++] = (char)c;
         }
     }
+    return j;
+}
+
+static size_t append_u32(char *dst, unsigned int v) {
+    char tmp[12];
+    int i = 0;
+    if (v == 0) {
+        dst[0] = '0';
+        return 1;
+    }
+    while (v > 0) {
+        tmp[i++] = (char)('0' + (v % 10));
+        v /= 10;
+    }
+    for (int k = 0; k < i; k++) dst[k] = tmp[i - 1 - k];
+    return (size_t)i;
+}
+
+static size_t json_escape(const char *src, char *dst, size_t dst_sz) {
+    if (!src) { dst[0] = '\0'; return 0; }
+    size_t j = json_escape_n(src, strlen(src), dst, dst_sz);
     dst[j] = '\0';
     return j;
 }
@@ -257,12 +278,20 @@ static void handle_client(sock_t cfd, sqlite3 *db, TodoStmts *stmts) {
             while (sqlite3_step(stmt) == SQLITE_ROW && pos + 320 < sizeof(out)) {
                 int id = sqlite3_column_int(stmt, 0);
                 const char *title = (const char *)sqlite3_column_text(stmt, 1);
+                int tlen = sqlite3_column_bytes(stmt, 1);
                 int done = sqlite3_column_int(stmt, 2);
-                char esc[256];
-                json_escape(title, esc, sizeof(esc));
-                pos += snprintf(out + pos, sizeof(out) - pos,
-                    "%s{\"id\":%d,\"title\":\"%s\",\"done\":%s}",
-                    first ? "" : ",", id, esc, done ? "true" : "false");
+                if (!first) out[pos++] = ',';
+                memcpy(out + pos, "{\"id\":", 6); pos += 6;
+                pos += append_u32(out + pos, (unsigned int)id);
+                memcpy(out + pos, ",\"title\":\"", 10); pos += 10;
+                if (title && tlen > 0) {
+                    pos += json_escape_n(title, (size_t)tlen, out + pos, sizeof(out) - pos - 32);
+                }
+                if (done) {
+                    memcpy(out + pos, "\",\"done\":true}", 14); pos += 14;
+                } else {
+                    memcpy(out + pos, "\",\"done\":false}", 15); pos += 15;
+                }
                 first = 0;
             }
             sqlite3_reset(stmt);
