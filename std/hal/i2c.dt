@@ -1,0 +1,7 @@
+# std/hal/i2c.dt — Thin I2C framing helpers (7-bit address + R/W bit)
+# f0 i2c_addr_byte(addr7, is_read) -> (addr7 << 1) | (is_read ? 1 : 0)
+f0 ii>i S L2 ~ < 0 #0 #0 ~ > 0 #127 #127 0 S L3 ~ < 1 #1 #0 #1 + * 2 #2 3
+# f1 i2c_ack_ok(status) -> 1 if ACK (status == 0)
+f1 i>i ~ = 0 #0 #1 #0
+# f2 i2c_valid_len(n) -> clamped transfer length (0..255)
+f2 i>i ~ < 0 #0 #0 ~ > 0 #255 #255 0

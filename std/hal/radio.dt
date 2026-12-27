@@ -1,0 +1,8 @@
+# std/hal/radio.dt — Thin BLE/Wi-Fi state-machine helpers (RF baseband stays in vendor C SDK)
+# States: 0=OFF, 1=IDLE, 2=CONNECTING, 3=CONNECTED, 4=ERROR
+# f0 radio_next_state(cur, event) -> next state (ev: 1=init, 2=connect, 3=ok, 4=fail, 5=disconnect, 0=off)
+f0 ii>i ~ = 1 #0 #0 ~ = 1 #1 #1 ~ = 1 #2 #2 ~ = 1 #3 #3 ~ = 1 #4 #4 ~ = 1 #5 #1 0
+# f1 radio_is_connected(state) -> 1 if CONNECTED (3)
+f1 i>i ~ = 0 #3 #1 #0
+# f2 radio_backoff_ms(attempt) -> clamped exponential backoff (100..30000 ms)
+f2 i>i ~ < 0 #1 #100 ~ > 0 #8 #30000 S L1 * #100 * 0 0 ~ > 1 #30000 #30000 1

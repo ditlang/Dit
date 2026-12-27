@@ -1,0 +1,7 @@
+# std/hal/uart.dt — Thin UART HAL helpers (baud divisor + byte TX/RX state)
+# f0 uart_baud_div(clk_hz, baud) -> divisor (>= 1)
+f0 ii>i ~ < 1 #1 #1 S L2 / 0 1 ~ < 2 #1 #1 2
+# f1 uart_clamp_byte(b) -> 0..255
+f1 i>i ~ < 0 #0 #0 ~ > 0 #255 #255 0
+# f2 uart_frame_ok(stop_bits, parity) -> 1 if valid (stop 1..2, parity 0..2)
+f2 ii>i ~ < 0 #1 #0 ~ > 0 #2 #0 ~ < 1 #0 #0 ~ > 1 #2 #0 #1

@@ -63,6 +63,7 @@ Tooling:
   ./dit cross <target> <file.dt> <out> Cross-compile via LLVM IR + clang
   ./dit ffi <mod.dt> <drv.c> <out> ... Build --lib and link with C / native libs
   ./dit mono <file.dt>                 Monomorphize generics & minimal traits
+  ./dit embedded <target> <f.dt> <o>   Build no_std MCU object (thumbv6m/thumbv7em/rv32imc)
   ./dit sugar <file.dts|file.dt>       Lower for-loops, array literals, f64(), // comments
   ./dit lsp                            Start minimal stdio LSP server
 
@@ -274,6 +275,9 @@ EOF
         ;;
     mono)
         python3 -B "$ROOT/tools/dit-mono.py" "$@"
+        ;;
+    embedded)
+        sh "$ROOT/tools/dit-embedded.sh" "$@"
         ;;
     sugar)
         python3 -B "$ROOT/tools/dit-sugar.py" "$@"

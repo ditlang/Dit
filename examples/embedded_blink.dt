@@ -1,0 +1,4 @@
+# examples/embedded_blink.dt — Pure freestanding no_std LED blink state kernel
+# Zero OS, zero syscalls, zero malloc — compiles with ./dit embedded <target> examples/embedded_blink.dt
+# f0 blink_next(cur_state, tick, period_ticks) -> next LED level (0/1)
+f0 iii>i ~ < 2 #1 0 ~ = - 1 * / 1 2 2 #0 ~ = 0 #0 #1 #0 0

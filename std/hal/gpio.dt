@@ -1,0 +1,12 @@
+# std/hal/gpio.dt — Thin GPIO HAL state helpers (paired with dit_mmio_read32/write32)
+# Slot layout per pin: [dir(0=in,1=out), level(0=low,1=high), irq_edge(0=none,1=rise,2=fall)]
+# f0 gpio_new(pin) -> handle
+f0 i>i S L1 H#3 S [ 1 #0 S [ + 1 #1 #0 S [ + 1 #2 #0 1
+# f1 gpio_mode(h, dir) -> clamped dir (0/1)
+f1 ii>i S L2 ~ < 1 #1 #0 #1 S [ 0 2 2
+# f2 gpio_write(h, level) -> clamped level (0/1)
+f2 ii>i S L2 ~ < 1 #1 #0 #1 S [ + 0 #1 2 2
+# f3 gpio_read(h) -> level (0/1)
+f3 i>i ] + 0 #1
+# f4 gpio_toggle(h) -> new level (0/1)
+f4 i>i S L1 ~ = ] + 0 #1 #0 #1 #0 S [ + 0 #1 1 1

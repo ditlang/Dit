@@ -1,0 +1,7 @@
+# std/hal/adc.dt — Thin ADC scaling helpers (raw 12-bit 0..4095 -> millivolts)
+# f0 adc_clamp_raw(raw) -> 0..4095
+f0 i>i ~ < 0 #0 #0 ~ > 0 #4095 #4095 0
+# f1 adc_to_mv(raw, vref_mv) -> scaled millivolts (using overflow-safe K 64-bit mul-div)
+f1 ii>i S L2 ~ < 0 #0 #0 ~ > 0 #4095 #4095 0 K 2 1 #4095
+# f2 adc_percent(raw) -> 0..100
+f2 i>i S L1 ~ < 0 #0 #0 ~ > 0 #4095 #4095 0 K 1 #100 #4095

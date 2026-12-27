@@ -1,0 +1,7 @@
+# std/hal/pwm.dt — Thin PWM helpers (period + duty cycle permille 0..1000)
+# f0 pwm_clamp_duty(duty_pm) -> 0..1000
+f0 i>i ~ < 0 #0 #0 ~ > 0 #1000 #1000 0
+# f1 pwm_compare_val(period, duty_pm) -> timer compare ticks (overflow-safe K)
+f1 ii>i S L2 ~ < 0 #0 #0 0 S L3 ~ < 1 #0 #0 ~ > 1 #1000 #1000 1 K 2 3 #1000
+# f2 pwm_period_ticks(clk_hz, freq_hz) -> ticks (>= 1)
+f2 ii>i ~ < 1 #1 #1 S L2 / 0 1 ~ < 2 #1 #1 2
