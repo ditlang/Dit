@@ -1,0 +1,16 @@
+# apps/todo-api/logic.dt — Pure Dit routing, validation & state transitions for Todo API
+# Compiled as a C-ABI library via `--lib` (no _main) so macOS/Linux/Windows hosts link cleanly.
+
+# f0 route_id(method_byte, path_byte) -> 1:list, 2:create, 3:toggle, 4:delete, 5:health, 0:404
+#   method_byte: 'G'=71, 'P'=80, 'T'=84 (toggle/PATCH), 'D'=68 (DELETE)
+#   path_byte:   'h'=104 (/health), 't'=116 (/todos)
+f0 ii>i ~ = 0 #71 ~ = 1 #104 #5 ~ = 1 #116 #1 #0 ~ = 0 #80 ~ = 1 #116 #2 #0 ~ = 0 #84 ~ = 1 #116 #3 #0 ~ = 0 #68 ~ = 1 #116 #4 #0 #0
+
+# f1 http_status(route_id) -> HTTP status code (200, 201, 404)
+f1 i>i ~ = 0 #0 #404 ~ = 0 #2 #201 #200
+
+# f2 parse_id_digit(ascii_byte) -> 0..9 or -1
+f2 i>i ~ > 0 #47 ~ < 0 #58 - 0 #48 #-1 #-1
+
+# f3 toggle_done(done_flag) -> flipped 0/1 state
+f3 i>i ~ = 0 #0 #1 #0
