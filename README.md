@@ -88,10 +88,14 @@ f0 >v@i S L0 H#4 S [ 0 #42 S [ + 0 #1 #58 p + ]0 ]+ 0 #1
 
 | Command | Purpose |
 |---|---|
-| `./dit run <file.dt>` | Check, compile, link, and execute a native binary |
-| `./dit build [--lib\|--plugin] <file.dt> [out]` | Build binary, `.o` (`--lib`), or `.dylib` (`--plugin`) |
+| `./dit new api [dir]` | Scaffold a cross-platform HTTP + SQLite API project (`dit.ps1` for Windows) |
+| `./dit run <file.dt>` | Check, compile, link, and execute a native binary (auto-desugars `.dts`) |
+| `./dit build [--debug] [--lib\|--plugin] <file.dt> [out]` | Build binary, `.o`, or `.dylib`/`.so` (`DIT_TARGET=os-arch` supported) |
+| `./dit fmt [--check\|-w] <file.dt>` | Canonical formatter (like `gofmt`) |
+| `./dit doc <file.dt>` | Auto-generate Markdown API docs from comments (like `go doc`) |
+| `./dit embedded <target> <file.dt> <out.o>` | Build freestanding `no_std` MCU object (`thumbv6m`/`thumbv7em`/`rv32imc`) |
 | `./dit check [--json] <file.dt>` | Validate syntax, types, effects, moves, and slot bounds |
-| `./dit test [file.dt]` | Run inline `t<id>` assertions (or full 156-test suite) |
+| `./dit test [file.dt]` | Run inline `t<id>` assertions (or full 157-test suite) |
 | `./dit trace <file.dt>` | Run with decoded compile and exit-2 trap diagnostics |
 | `./dit watch <file.dt>` | Native `kqueue` hot-reload watcher |
 | `./dit init \| list \| add \| fetch \| lock \| verify` | Local manifest, shallow git fetch, and SHA-256 `dit.lock` |
@@ -117,6 +121,7 @@ f0 >v@i S L0 H#4 S [ 0 #42 S [ + 0 #1 #58 p + ]0 ]+ 0 #1
 | `./dit step <file.dt> [--max-steps N]` | Step-by-step slot (`0..7`) & heap execution tracer |
 | `./dit fuzz <file.dt> [--fn ID]` | Property-based fuzzer for edge-case traps |
 | `./dit bench-diff <base.json> <curr.json>` | Benchmark regression guard (default `+15%` threshold) |
+| `./dit agent "<prompt>\|fix\|harden" <file.dt>` | Built-in BYOK closed-loop agent harness (`check-fix`/`sandbox`/`diff`/`fuzz`/`replay`) |
 | `./dit mcp` | Zero-dependency stdio JSON-RPC 2.0 MCP server |
 
 Start with [`skills/dit/SKILL.md`](skills/dit/SKILL.md) or `./dit guide`.
@@ -124,7 +129,7 @@ Start with [`skills/dit/SKILL.md`](skills/dit/SKILL.md) or `./dit guide`.
 ## Sample Apps
 
 - [`apps/py-accel/`](apps/py-accel/) — **16.5 KB** Dit `.dylib` micro-plugin called from Python `ctypes` (**9.3×–10.9× faster** than pure Python)
-- [`apps/todo-api/`](apps/todo-api/) — Cross-platform Todo List REST API + SQLite (`--lib`, **35 KB** binary, **1,936 KB** RSS)
+- [`apps/todo-api/`](apps/todo-api/) — Cross-platform Todo List REST API + SQLite (`--lib`, **35.0 KB** binary, **1,936 KB** RSS, graceful `SIGTERM`, `/metrics`, `TODO_LOG=1`; optimized Keep-Alive: **28,945** `/health`, **29,506** `POST`, **20,401** `GET /todos` req/s)
 - [`apps/http-client/`](apps/http-client/) — HTTP/HTTPS (TLS) client via Dit `--lib` + `libcurl` (**34 KB** binary)
 - [`examples/fast_api.dt`](examples/fast_api.dt) — Pure-Dit pre-fork HTTP/1.1 JSON API (**16.6 KB** binary, zero C)
 
@@ -188,9 +193,9 @@ Measured on **Apple Silicon (macOS ARM64)** using [`tools/dit-bench.py`](tools/d
 ## Project Layout
 
 - `src/dit.s` — pure macOS ARM64 stage-0 compiler (`f0..f255`, `J`/`U`/`o`/`m`/`k`/`K`/`Q`/`F`)
-- `compiler/` — fixed-point self-hosted `ditc.dt`, portable `ditc.ll`, Linux ARM64/x86_64 & `epoll` backends
-- `std/` — `string_u8`, `str_utils`, `utf8`, `hashmap`, `matrix`, `freelist`, `rc`, `borrow`, `typed_struct`, `result_ext`, `i64`, `fixed`, `float_soft`, `http`, `json`, `task`
-- `docs/` — [SPEC.md](SPEC.md), [ROADMAP.md](ROADMAP.md), [DESIGN_V1.md](docs/DESIGN_V1.md), [V1_CORE_SPECS.md](docs/V1_CORE_SPECS.md), [dit-logo.png](docs/assets/dit-logo.png)
+- `compiler/` — fixed-point self-hosted `ditc.dt`, portable `ditc.ll`, freestanding `dit_nostd.ll` + MCU linker scripts (`targets/`), Linux ARM64/x86_64 & `epoll` backends
+- `std/` — `chan`, `string_u8`, `str_utils`, `utf8`, `hashmap`, `matrix`, `freelist`, `rc`, `borrow`, `typed_struct`, `result_ext`, `zeroize`, `i64`, `fixed`, `float_soft`, `http`, `json`, `task`, plus `hal/` (`gpio`, `uart`, `i2c`, `spi`, `adc`, `pwm`, `radio`)
+- `docs/` — [SPEC.md](SPEC.md), [ROADMAP.md](ROADMAP.md), [PRODUCTION_ROADMAP.md](docs/PRODUCTION_ROADMAP.md), [ENTERPRISE_SCALING.md](docs/ENTERPRISE_SCALING.md), [ABI_STABILITY.md](docs/ABI_STABILITY.md), [DESIGN_V1.md](docs/DESIGN_V1.md), [V1_CORE_SPECS.md](docs/V1_CORE_SPECS.md), [dit-logo.png](docs/assets/dit-logo.png)
 - `benchmarks/ai-eval/` — reproducible source-bytes / estimated-token / binary-size eval script
 
 ## Status
