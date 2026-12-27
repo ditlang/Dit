@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <sqlite3.h>
 
 #ifdef _WIN32
@@ -16,6 +17,8 @@
   #define SOCK_CLOSE closesocket
 #else
   #include <unistd.h>
+  #include <errno.h>
+  #include <sys/time.h>
   #include <arpa/inet.h>
   #include <netinet/in.h>
   #include <netinet/tcp.h>
@@ -25,22 +28,33 @@
   #define INVALID_SOCKET (-1)
 #endif
 
-/* Pure Dit library functions (compiled with --lib) */
-extern int dit_f0(int method_byte, int path_byte);
-extern int dit_f1(int route_id);
-extern int dit_f2(int ascii_byte);
-extern int dit_f3(int done_flag);
+static volatile sig_atomic_t g_stop = 0;
+static unsigned long g_req_total = 0;
+static unsigned long g_err_total = 0;
+static unsigned long g_db_ops_total = 0;
+static int g_log_enabled = 0;
 
-static void send_json(sock_t cfd, int status, const char *body, int keep_alive) {
-    const char *reason = (status == 201) ? "Created" : (status == 404) ? "Not Found" : (status == 400) ? "Bad Request" : "OK";
+static void on_signal(int sig) {
+    (void)sig;
+    g_stop = 1;
+}
+
+static void log_request(const char *method, const char *path, int status) {
+    if (!g_log_enabled) return;
+    fprintf(stdout, "{\"method\":\"%s\",\"path\":\"%s\",\"status\":%d}\n", method, path, status);
+    fflush(stdout);
+}
+
+static void send_text(sock_t cfd, int status, const char *ctype, const char *body, int keep_alive) {
+    const char *reason = (status == 201) ? "Created" : (status == 404) ? "Not Found" : (status == 400) ? "Bad Request" : (status == 500) ? "Internal Server Error" : "OK";
     char resp[8448];
     int blen = (int)strlen(body);
     int hlen = snprintf(resp, sizeof(resp),
         "HTTP/1.1 %d %s\r\n"
-        "Content-Type: application/json\r\n"
+        "Content-Type: %s\r\n"
         "Connection: %s\r\n"
         "Content-Length: %d\r\n\r\n",
-        status, reason, keep_alive ? "keep-alive" : "close", blen);
+        status, reason, ctype, keep_alive ? "keep-alive" : "close", blen);
     if (hlen + blen < (int)sizeof(resp)) {
         memcpy(resp + hlen, body, (size_t)blen);
         send(cfd, resp, hlen + blen, 0);
@@ -48,6 +62,18 @@ static void send_json(sock_t cfd, int status, const char *body, int keep_alive) 
         send(cfd, resp, hlen, 0);
         send(cfd, body, blen, 0);
     }
+}
+
+/* Pure Dit library functions (compiled with --lib) */
+extern int dit_f0(int method_byte, int path_byte);
+extern int dit_f1(int route_id);
+extern int dit_f2(int ascii_byte);
+extern int dit_f3(int done_flag);
+
+static void send_json(sock_t cfd, int status, const char *body, int keep_alive) {
+    g_req_total++;
+    if (status >= 400) g_err_total++;
+    send_text(cfd, status, "application/json", body, keep_alive);
 }
 
 static size_t json_escape(const char *src, char *dst, size_t dst_sz) {
@@ -193,15 +219,33 @@ static void handle_client(sock_t cfd, sqlite3 *db, TodoStmts *stmts) {
             return;
         }
 
+        if (strcmp(method, "GET") == 0 && strcmp(path, "/metrics") == 0) {
+            char m[320];
+            snprintf(m, sizeof(m),
+                "# TYPE dit_http_requests_total counter\n"
+                "dit_http_requests_total %lu\n"
+                "# TYPE dit_http_errors_total counter\n"
+                "dit_http_errors_total %lu\n"
+                "# TYPE dit_db_ops_total counter\n"
+                "dit_db_ops_total %lu\n",
+                g_req_total, g_err_total, g_db_ops_total);
+            send_text(cfd, 200, "text/plain; version=0.0.4", m, keep_alive);
+            log_request(method, path, 200);
+            if (!keep_alive) return;
+            continue;
+        }
+
         int mbyte = (strcmp(method, "PATCH") == 0) ? 'T' : (unsigned char)method[0];
         if (strcmp(method, "POST") == 0 && strstr(path, "/toggle") != NULL) mbyte = 'T';
         int pbyte = (strlen(path) > 1) ? (unsigned char)path[1] : 0;
 
         int route = dit_f0(mbyte, pbyte);
         int status = dit_f1(route);
+        if (route >= 1 && route <= 4) g_db_ops_total++;
 
         if (route == 5) {
             send_json(cfd, status, "{\"status\":\"ok\",\"engine\":\"dit+sqlite\"}\n", keep_alive);
+            log_request(method, path, status);
         } else if (route == 1) {
             /* GET /todos */
             sqlite3_stmt *stmt = stmts->list;
@@ -301,7 +345,7 @@ static void handle_client(sock_t cfd, sqlite3 *db, TodoStmts *stmts) {
             send_json(cfd, 404, "{\"error\":\"not_found\"}\n", keep_alive);
         }
 
-        if (!keep_alive) return;
+        if (!keep_alive || g_stop) return;
     }
 }
 
@@ -309,6 +353,20 @@ int main(int argc, char **argv) {
     int port = (argc > 1) ? atoi(argv[1]) : 8080;
     const char *db_path = getenv("TODO_DB");
     if (!db_path || !db_path[0]) db_path = "todos.db";
+    const char *log_env = getenv("TODO_LOG");
+    g_log_enabled = (log_env && log_env[0] == '1');
+
+#ifndef _WIN32
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = on_signal;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+#else
+    signal(SIGTERM, on_signal);
+    signal(SIGINT, on_signal);
+#endif
 
 #ifdef _WIN32
     WSADATA wsa;
@@ -360,11 +418,22 @@ int main(int argc, char **argv) {
     fprintf(stdout, "todo-api listening on http://127.0.0.1:%d (db=%s)\n", port, db_path);
     fflush(stdout);
 
-    for (;;) {
+    while (!g_stop) {
         sock_t cfd = accept(sfd, NULL, NULL);
-        if (cfd == INVALID_SOCKET) continue;
+        if (cfd == INVALID_SOCKET) {
+#ifndef _WIN32
+            if (errno == EINTR && g_stop) break;
+#endif
+            continue;
+        }
         int nodelay = 1;
         setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, (const char *)&nodelay, sizeof(nodelay));
+#ifndef _WIN32
+        struct timeval tv;
+        tv.tv_sec = 10;
+        tv.tv_usec = 0;
+        setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+#endif
         handle_client(cfd, db, &stmts);
         SOCK_CLOSE(cfd);
     }
