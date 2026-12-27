@@ -33,7 +33,7 @@ Dit — unified CLI (version 0.13.0-alpha)
 Workflow:
   ./dit new api [dir]                  Scaffold a cross-platform HTTP + SQLite API project
   ./dit run <file.dt>                  Check, compile, link, and run native binary
-  ./dit build [--lib|--plugin] <f.dt>  Compile binary, .o (--lib), or .dylib/.so (--plugin)
+  ./dit build [--debug] [--lib|--plugin] <f.dt>  Compile binary, .o, or .dylib/.so
   ./dit check [--json] <file.dt>       Type & effect check
   ./dit check-fix <file.dt>            JSON check with AI-agent suggested_fix hints
   ./dit sandbox <file.dt> [--allow=..] Capability effect sandbox (--allow / --deny)
@@ -130,16 +130,18 @@ EOF
         fi
         ;;
     build)
+        debug=0
         lib=0
         plugin=0
-        if [ "${1:-}" = "--lib" ]; then
-            lib=1
-            shift
-        elif [ "${1:-}" = "--plugin" ]; then
-            plugin=1
-            shift
-        fi
-        [ "$#" -ge 1 ] || { echo "usage: ./dit build [--lib|--plugin] <file.dt> [out]" >&2; exit 2; }
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                --debug) debug=1; shift ;;
+                --lib) lib=1; shift ;;
+                --plugin) plugin=1; shift ;;
+                *) break ;;
+            esac
+        done
+        [ "$#" -ge 1 ] || { echo "usage: ./dit build [--debug] [--lib|--plugin] <file.dt> [out]" >&2; exit 2; }
         src="$1"
         out="${2:-}"
         ensure_bin
@@ -150,41 +152,57 @@ EOF
                 awk '/^define i32 @main\(\)/{skip=1} skip && /^\}/{skip=0; next} !skip' "$ROOT/build/out.ll" > "$ROOT/build/out_lib.ll"
                 mv "$ROOT/build/out_lib.ll" "$ROOT/build/out.ll"
             fi
+            gflag=""
+            [ "$debug" -eq 1 ] && gflag="-g"
             if [ "$plugin" -eq 1 ]; then
                 [ -n "$out" ] || out="$ROOT/build/$(basename "${src%.dt}").so"
-                clang -O3 -shared -fPIC -Wno-override-module -x ir "$ROOT/build/out.ll" -o "$out"
+                clang -O3 $gflag -shared -fPIC -Wno-override-module -x ir "$ROOT/build/out.ll" -o "$out"
                 echo "built plugin: $out"
             elif [ "$lib" -eq 1 ]; then
                 [ -n "$out" ] || out="${src%.dt}.o"
-                clang -O3 -c -fPIC -Wno-override-module -x ir "$ROOT/build/out.ll" -o "$out"
+                clang -O3 $gflag -c -fPIC -Wno-override-module -x ir "$ROOT/build/out.ll" -o "$out"
                 echo "built library object: $out"
             else
                 [ -n "$out" ] || out="$ROOT/build/$(basename "${src%.dt}")"
-                clang -O3 -Wno-override-module -x ir "$ROOT/build/out.ll" -o "$out"
+                clang -O3 $gflag -Wno-override-module -x ir "$ROOT/build/out.ll" -o "$out"
                 echo "built binary: $out"
             fi
             exit 0
         fi
         SDK=$(xcrun -sdk macosx --show-sdk-path)
+        as_flags=""
+        [ "$debug" -eq 1 ] && as_flags="-g"
         if [ "$plugin" -eq 1 ]; then
             [ -n "$out" ] || out="$ROOT/build/$(basename "${src%.dt}").dylib"
             "$BIN" compile --lib "$src" > "$ROOT/build/out.s"
-            as -arch arm64 -o "$ROOT/build/out.o" "$ROOT/build/out.s"
-            clang -dynamiclib -arch arm64 -isysroot "$SDK" -Wl,-dead_strip "$ROOT/build/out.o" -o "$out"
-            strip -x "$out" 2>/dev/null || true
+            [ "$debug" -eq 1 ] && python3 -B "$ROOT/tools/dit-debug-map.py" "$src" "$ROOT/build/out.s"
+            as -arch arm64 $as_flags -o "$ROOT/build/out.o" "$ROOT/build/out.s"
+            if [ "$debug" -eq 1 ]; then
+                clang -dynamiclib -arch arm64 -isysroot "$SDK" "$ROOT/build/out.o" -o "$out"
+            else
+                clang -dynamiclib -arch arm64 -isysroot "$SDK" -Wl,-dead_strip "$ROOT/build/out.o" -o "$out"
+                strip -x "$out" 2>/dev/null || true
+            fi
             echo "built plugin: $out"
         elif [ "$lib" -eq 1 ]; then
             [ -n "$out" ] || out="${src%.dt}.o"
             "$BIN" compile --lib "$src" > "$ROOT/build/out.s"
-            as -arch arm64 -o "$out" "$ROOT/build/out.s"
+            [ "$debug" -eq 1 ] && python3 -B "$ROOT/tools/dit-debug-map.py" "$src" "$ROOT/build/out.s"
+            as -arch arm64 $as_flags -o "$out" "$ROOT/build/out.s"
             echo "built library object: $out"
         else
             [ -n "$out" ] || out="$ROOT/build/$(basename "${src%.dt}")"
             "$BIN" compile "$src" > "$ROOT/build/out.s"
-            as -arch arm64 -o "$ROOT/build/out.o" "$ROOT/build/out.s"
-            ld -arch arm64 -dead_strip -lSystem -syslibroot "$SDK" -e _main -o "$out" "$ROOT/build/out.o"
-            strip -x "$out" 2>/dev/null || true
-            echo "built binary: $out"
+            [ "$debug" -eq 1 ] && python3 -B "$ROOT/tools/dit-debug-map.py" "$src" "$ROOT/build/out.s"
+            as -arch arm64 $as_flags -o "$ROOT/build/out.o" "$ROOT/build/out.s"
+            if [ "$debug" -eq 1 ]; then
+                ld -arch arm64 -lSystem -syslibroot "$SDK" -e _main -o "$out" "$ROOT/build/out.o"
+                echo "built debug binary (DWARF .loc): $out"
+            else
+                ld -arch arm64 -dead_strip -lSystem -syslibroot "$SDK" -e _main -o "$out" "$ROOT/build/out.o"
+                strip -x "$out" 2>/dev/null || true
+                echo "built binary: $out"
+            fi
         fi
         ;;
     sandbox)

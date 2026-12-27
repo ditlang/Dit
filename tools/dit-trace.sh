@@ -19,6 +19,7 @@ rc=0
 if [ "$rc" -eq 2 ]; then
     echo "[dit-trace] runtime safety trap (exit 2) in $FILE:" >&2
     echo "  possible causes: array/Vec/u8/f64 OOB index, negative H alloc, K div-by-zero, or invalid J op." >&2
+    echo "  tip: ./dit build --debug $FILE build/dbg && lldb build/dbg  (or ./dit step $FILE)" >&2
 elif [ "$rc" -ne 0 ]; then
     echo "[dit-trace] program exited with non-zero code $rc ($FILE)." >&2
 fi
