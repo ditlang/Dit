@@ -16,13 +16,14 @@ if [ "$OS" = "Darwin" ] && [ "$ARCH" = "arm64" ]; then
     install -m 0755 "$ROOT/build/dit" "$PREFIX/dit-bin"
     install -m 0755 "$ROOT/build/dit-watch" "$PREFIX/dit-watch"
     echo "Installed native dit-bin and dit-watch to $PREFIX"
-    echo "Tip: use '$ROOT/dit' for the unified CLI wrapper."
+    echo "Tip: run '$ROOT/dit new api my-api' to scaffold an API project."
 elif command -v clang >/dev/null 2>&1; then
     mkdir -p "$ROOT/build"
     clang -O3 -Wno-override-module -x ir "$ROOT/compiler/ditc.ll" -o "$ROOT/build/ditc"
     install -d "$PREFIX"
     install -m 0755 "$ROOT/build/ditc" "$PREFIX/ditc"
     echo "Installed portable self-hosted ditc to $PREFIX/ditc"
+    echo "Tip: run '$ROOT/dit new api my-api' (uses ditc + clang automatically on $OS/$ARCH)."
 else
     echo "error: clang is required to bootstrap compiler/ditc.ll on $OS/$ARCH" >&2
     exit 1

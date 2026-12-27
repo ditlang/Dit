@@ -4,10 +4,25 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 BIN="$ROOT/build/dit"
+DITC="$ROOT/build/ditc"
+OS=$(uname -s)
+ARCH=$(uname -m)
+
+is_mac_arm64() {
+    [ "$OS" = "Darwin" ] && [ "$ARCH" = "arm64" ]
+}
 
 ensure_bin() {
-    if [ ! -x "$BIN" ]; then
-        make -s -C "$ROOT" >/dev/null
+    if is_mac_arm64; then
+        if [ ! -x "$BIN" ]; then
+            make -s -C "$ROOT" >/dev/null
+        fi
+    else
+        if [ ! -x "$DITC" ]; then
+            command -v clang >/dev/null 2>&1 || { echo "error: clang is required on $OS/$ARCH to bootstrap compiler/ditc.ll" >&2; exit 1; }
+            mkdir -p "$ROOT/build"
+            clang -O3 -Wno-override-module -x ir "$ROOT/compiler/ditc.ll" -o "$DITC"
+        fi
     fi
 }
 
@@ -16,8 +31,9 @@ usage() {
 Dit — unified CLI (version 0.13.0-alpha)
 
 Workflow:
+  ./dit new api [dir]                  Scaffold a cross-platform HTTP + SQLite API project
   ./dit run <file.dt>                  Check, compile, link, and run native binary
-  ./dit build [--lib|--plugin] <f.dt>  Compile binary, .o (--lib), or .dylib (--plugin)
+  ./dit build [--lib|--plugin] <f.dt>  Compile binary, .o (--lib), or .dylib/.so (--plugin)
   ./dit check [--json] <file.dt>       Type & effect check
   ./dit check-fix <file.dt>            JSON check with AI-agent suggested_fix hints
   ./dit sandbox <file.dt> [--allow=..] Capability effect sandbox (--allow / --deny)
@@ -62,6 +78,35 @@ case "$cmd" in
     help|-h|--help)
         usage
         ;;
+    new)
+        kind="${1:-}"
+        [ "$kind" = "api" ] || { echo "usage: ./dit new api [dir]" >&2; exit 2; }
+        dest="${2:-my-api}"
+        [ ! -e "$dest" ] || { echo "error: destination '$dest' already exists" >&2; exit 1; }
+        mkdir -p "$dest"
+        cp "$ROOT/apps/todo-api/logic.dt" "$ROOT/apps/todo-api/server.c" "$ROOT/apps/todo-api/README.md" "$dest/"
+        cat > "$dest/run.sh" <<EOF
+#!/bin/sh
+set -eu
+DIR=\$(CDPATH= cd -- "\$(dirname -- "\$0")" && pwd)
+ROOT="$ROOT"
+PORT="\${PORT:-8080}"
+OS=\$(uname -s)
+ARCH=\$(uname -m)
+if [ "\$OS" = "Darwin" ] && [ "\$ARCH" = "arm64" ]; then
+    "\$ROOT/dit" build --lib "\$DIR/logic.dt" "\$DIR/logic.o"
+    clang -O2 "\$DIR/server.c" "\$DIR/logic.o" -lsqlite3 -o "\$DIR/api-server"
+else
+    "\$ROOT/dit" build --lib "\$DIR/logic.dt" "\$DIR/logic.o"
+    clang -O2 "\$DIR/server.c" "\$DIR/logic.o" -lsqlite3 -o "\$DIR/api-server"
+fi
+echo "Starting Dit API on http://127.0.0.1:\$PORT"
+exec "\$DIR/api-server" "\$PORT"
+EOF
+        chmod +x "$dest/run.sh"
+        echo "created API project: $dest"
+        echo "next: sh $dest/run.sh"
+        ;;
     run)
         [ "$#" -ge 1 ] || { echo "usage: ./dit run <file.dt|file.dts>" >&2; exit 2; }
         ensure_bin
@@ -73,7 +118,15 @@ case "$cmd" in
                 src="$ROOT/build/desugared.dt"
                 ;;
         esac
-        DIT="$BIN" sh "$ROOT/tools/dit-run.sh" "$src"
+        if is_mac_arm64; then
+            DIT="$BIN" sh "$ROOT/tools/dit-run.sh" "$src"
+        else
+            mkdir -p "$ROOT/build"
+            sed '/^[[:space:]]*#/d' "$src" | "$DITC" > "$ROOT/build/out.ll"
+            clang -O3 -Wno-override-module -x ir "$ROOT/build/out.ll" -o "$ROOT/build/out.bin"
+            shift
+            exec "$ROOT/build/out.bin" "$@"
+        fi
         ;;
     build)
         lib=0
@@ -89,8 +142,29 @@ case "$cmd" in
         src="$1"
         out="${2:-}"
         ensure_bin
-        SDK=$(xcrun -sdk macosx --show-sdk-path)
         mkdir -p "$ROOT/build"
+        if ! is_mac_arm64; then
+            sed '/^[[:space:]]*#/d' "$src" | "$DITC" > "$ROOT/build/out.ll"
+            if [ "$plugin" -eq 1 ] || [ "$lib" -eq 1 ]; then
+                awk '/^define i32 @main\(\)/{skip=1} skip && /^\}/{skip=0; next} !skip' "$ROOT/build/out.ll" > "$ROOT/build/out_lib.ll"
+                mv "$ROOT/build/out_lib.ll" "$ROOT/build/out.ll"
+            fi
+            if [ "$plugin" -eq 1 ]; then
+                [ -n "$out" ] || out="$ROOT/build/$(basename "${src%.dt}").so"
+                clang -O3 -shared -fPIC -Wno-override-module -x ir "$ROOT/build/out.ll" -o "$out"
+                echo "built plugin: $out"
+            elif [ "$lib" -eq 1 ]; then
+                [ -n "$out" ] || out="${src%.dt}.o"
+                clang -O3 -c -fPIC -Wno-override-module -x ir "$ROOT/build/out.ll" -o "$out"
+                echo "built library object: $out"
+            else
+                [ -n "$out" ] || out="$ROOT/build/$(basename "${src%.dt}")"
+                clang -O3 -Wno-override-module -x ir "$ROOT/build/out.ll" -o "$out"
+                echo "built binary: $out"
+            fi
+            exit 0
+        fi
+        SDK=$(xcrun -sdk macosx --show-sdk-path)
         if [ "$plugin" -eq 1 ]; then
             [ -n "$out" ] || out="$ROOT/build/$(basename "${src%.dt}").dylib"
             "$BIN" compile --lib "$src" > "$ROOT/build/out.s"
