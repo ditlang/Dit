@@ -4,5 +4,6 @@ build/
 *.s
 !src/dit.s
 !tools/dit-watch.s
+!compiler/ditc-linux-epoll-*.s
 __pycache__/
 *.pyc

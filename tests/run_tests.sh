@@ -1107,7 +1107,7 @@ f5 AA>A - 0 1
 f0 >v@i S p c4<i> #20 #22 S p c4<i> #10 #5 p T0<i> #21
 EOF
 python3 -B tools/dit-mono.py "$TMP/mono_in.dt" > "$TMP/mono_out.dt"
-[ "$(grep -c '^f32 ii>i' "$TMP/mono_out.dt")" -eq 1 ]
+[ "$(grep -c '^f64 ii>i' "$TMP/mono_out.dt")" -eq 1 ]
 ! grep -q '^- 0 1' "$TMP/mono_out.dt"
 sh tools/dit-run.sh "$TMP/mono_out.dt" | tail -n 3 > "$TMP/mono_out.res"
 cat > "$TMP/mono_out.exp" <<'EOF'
@@ -1116,6 +1116,110 @@ cat > "$TMP/mono_out.exp" <<'EOF'
 42
 EOF
 diff -u "$TMP/mono_out.exp" "$TMP/mono_out.res"
-ok "monomorphized generics & traits (dedup f32, dead generic dropped, trait T0<i> -> 42, 15, 42)"
+ok "monomorphized generics & traits (dedup f64, dead generic dropped, trait T0<i> -> 42, 15, 42)"
+
+# 86. Byte-packed UTF-8 u8 String (std/string_u8.dt) with auto-resize
+cat > "$TMP/str8_test.dt" <<'EOF'
+u std/string_u8.dt +10
+f0 >v@i S L0 c10 #4 S L7 c13 0 #65 S L7 c13 0 #66 S L7 c13 0 #67 S L7 c13 0 #68 S L7 c13 0 #69 S p c11 0 S p c12 0 #0 S p c12 0 #4 S L1 c10 #4 S L7 c13 1 #65 S L7 c13 1 #66 S L7 c13 1 #67 S L7 c13 1 #68 S L7 c13 1 #69 p c14 0 1
+EOF
+sh tools/dit-run.sh "$TMP/str8_test.dt" | tail -n 4 > "$TMP/str8.out"
+cat > "$TMP/str8.exp" <<'EOF'
+5
+65
+69
+1
+EOF
+diff -u "$TMP/str8.exp" "$TMP/str8.out"
+ok "std/string_u8.dt byte-packed UTF-8 u8 String auto-resizes and compares (5, 65, 69, 1)"
+
+# 87. 2D dynamic matrix (std/matrix.dt) with bounds check
+cat > "$TMP/mat_test.dt" <<'EOF'
+u std/matrix.dt +10
+f0 >v@i S L0 c10 #3 #4 S L7 c13 0 #2 #3 #99 S p c11 0 S p c12 0 S p c14 0 #2 #3 p c14 0 #5 #0
+EOF
+sh tools/dit-run.sh "$TMP/mat_test.dt" | tail -n 4 > "$TMP/mat.out"
+cat > "$TMP/mat.exp" <<'EOF'
+3
+4
+99
+-1
+EOF
+diff -u "$TMP/mat.exp" "$TMP/mat.out"
+ok "std/matrix.dt 2D dynamic matrix sets, gets, and bounds-checks (3, 4, 99, -1)"
+
+# 88. Ergonomic sugar preprocessor (for, array literal, f64(), inline // & ; comments)
+cat > "$TMP/sugar_test.dts" <<'EOF'
+f0 >v@i S L1 #0 S for 0 in 1..6 { L1 + 1 0 } S p 1 S let 2 = [10, 20, 30] S p + ]2 + ]+ 2 #1 ]+ 2 #2 S L3 H#16 S f64(3.5, 0) S f64(2.0, 4) S J#4 #0 #4 #8 S J#0 #100 #0 #10 S J#4 #8 #10 #12 p J#1 #12 #0 #0 // 15, 60, 700
+EOF
+python3 -B tools/dit-sugar.py "$TMP/sugar_test.dts" > "$TMP/sugar_test.dt"
+sh tools/dit-run.sh "$TMP/sugar_test.dt" | tail -n 3 > "$TMP/sugar.out"
+cat > "$TMP/sugar.exp" <<'EOF'
+15
+60
+700
+EOF
+diff -u "$TMP/sugar.exp" "$TMP/sugar.out"
+ok "dit-sugar.py lowers for-loops, array literals, f64(), and // comments (15, 60, 700)"
+
+# 89. O(1) per-object freelist allocator (std/freelist.dt)
+cat > "$TMP/fl_test.dt" <<'EOF'
+u std/freelist.dt +10
+f0 >v@i S L0 c10 #2 #2 S L1 c11 0 S L2 c11 0 S p c11 0 S L3 c12 0 1 S p = c11 0 1 p c13 0
+EOF
+sh tools/dit-run.sh "$TMP/fl_test.dt" | tail -n 3 > "$TMP/fl.out"
+printf '%s\n' -1 1 -1 > "$TMP/fl.exp"
+diff -u "$TMP/fl.exp" "$TMP/fl.out"
+ok "std/freelist.dt O(1) per-object alloc/free reuses freed slot (-1, 1, -1)"
+
+# 90. Reference-counted handle wrapper (std/rc.dt)
+cat > "$TMP/rc_test.dt" <<'EOF'
+u std/rc.dt +10
+f0 >v@i S L0 c10 #42 S L7 c11 0 S p c12 0 S p c14 0 S p c13 0 S p c14 0 S p c13 0 p c14 0
+EOF
+sh tools/dit-run.sh "$TMP/rc_test.dt" | tail -n 6 > "$TMP/rc.out"
+printf '%s\n' 2 0 42 1 -1 -1 > "$TMP/rc.exp"
+diff -u "$TMP/rc.exp" "$TMP/rc.out"
+ok "std/rc.dt Rc clone/count/drop prevents double-free & use-after-drop (2,0,42,1,-1,-1)"
+
+# 91. Runtime borrow checker RefCell (std/borrow.dt)
+cat > "$TMP/br_test.dt" <<'EOF'
+u std/borrow.dt +10
+f0 >v@i S L0 c10 #10 S p c11 0 S p c13 0 S p c12 0 S p c13 0 S p c11 0 S L7 c14 0 #99 S p c15 0 p c11 0
+EOF
+sh tools/dit-run.sh "$TMP/br_test.dt" | tail -n 7 > "$TMP/br.out"
+printf '%s\n' 10 0 0 1 -1 0 99 > "$TMP/br.exp"
+diff -u "$TMP/br.exp" "$TMP/br.out"
+ok "std/borrow.dt RefCell enforces shared/exclusive borrows (10,0,0,1,-1,0,99)"
+
+# 92. Schema-checked typed struct (std/typed_struct.dt)
+cat > "$TMP/ts_test.dt" <<'EOF'
+u std/typed_struct.dt +10
+f0 >v@i S L0 c10 #2 S L7 c11 0 #0 #0 S L7 c11 0 #1 #1 S L7 c12 0 #0 #0 #42 S p c13 0 #0 #0 S p c12 0 #0 #1 #7 p c13 0 #0 #1
+EOF
+sh tools/dit-run.sh "$TMP/ts_test.dt" | tail -n 3 > "$TMP/ts.out"
+printf '%s\n' 42 -1 -1 > "$TMP/ts.exp"
+diff -u "$TMP/ts.exp" "$TMP/ts.out"
+ok "std/typed_struct.dt rejects mismatched field tags (42, -1, -1)"
+
+# 93. Shared-memory OS pthreads + ARM64 ldaxr/stlxr atomic mutex & fetch_add (m opcode + @m effect)
+cat > "$TMP/thr_test.dt" <<'EOF'
+f1 i>i@m S L1 #0 S W < 1 #2000 S L7 m #3 #0 #1 S L7 m #1 #1 #0 S [ #2 + ]#2 #1 S L7 m #2 #1 #0 L1 + 1 #1 #0
+f0 >v@im S L0 H#8 S L7 m #5 #0 #0 S L7 m #5 #1 #0 S [ #2 #0 S L2 m #0 #1 #0 S L3 m #0 #2 #0 S L4 m #0 #3 #0 S L5 m #0 #4 #0 S L7 m #7 2 #0 S L7 m #7 3 #0 S L7 m #7 4 #0 S L7 m #7 5 #0 S p m #4 #0 #0 p ]#2
+EOF
+"$DIT" check --json "$TMP/thr_test.dt" | grep -q '{"ok":true,"functions":2,"errors":\[\]}'
+sh tools/dit-run.sh "$TMP/thr_test.dt" | tail -n 2 > "$TMP/thr.out"
+printf '%s\n' 8000 8000 > "$TMP/thr.exp"
+diff -u "$TMP/thr.exp" "$TMP/thr.out"
+echo 'f0 >i@i m #4 #0 #0' > "$TMP/thr_err.dt"
+"$DIT" check --json "$TMP/thr_err.dt" > "$TMP/thr_err.json" || true
+grep -q '"error":"missing required effect @m"' "$TMP/thr_err.json"
+ok "4 real OS pthreads + ARM64 atomic mutex & fetch_add (8000, 8000 + @m enforcement)"
+
+# 94. Linux AArch64 & x86_64 epoll async runtimes cross-assemble cleanly
+clang --target=aarch64-linux-gnu -c compiler/ditc-linux-epoll-arm64.s -o "$TMP/ep_a64.o"
+clang --target=x86_64-linux-gnu -c compiler/ditc-linux-epoll-x86_64.s -o "$TMP/ep_x64.o"
+[ -s "$TMP/ep_a64.o" ] && [ -s "$TMP/ep_x64.o" ]
+ok "Linux AArch64 & x86_64 epoll runtimes cross-assemble cleanly (zero C)"
 
 echo "All $pass tests passed."

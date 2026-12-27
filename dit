@@ -33,6 +33,7 @@ Tooling:
   ./dit cross <target> <file.dt> <out> Cross-compile via LLVM IR + clang
   ./dit ffi <mod.dt> <drv.c> <out> ... Build --lib and link with C / native libs
   ./dit mono <file.dt>                 Monomorphize generics & minimal traits
+  ./dit sugar <file.dts|file.dt>       Lower for-loops, array literals, f64(), // comments
   ./dit lsp                            Start minimal stdio LSP server
 
 Compiler pass-through (forwarded to build/dit):
@@ -104,6 +105,9 @@ case "$cmd" in
         ;;
     mono)
         python3 -B "$ROOT/tools/dit-mono.py" "$@"
+        ;;
+    sugar)
+        python3 -B "$ROOT/tools/dit-sugar.py" "$@"
         ;;
     lsp)
         python3 -B "$ROOT/tools/dit-lsp.py" "$@"

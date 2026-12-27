@@ -62,7 +62,7 @@ def monomorphize(source: str) -> str:
             used_ids.add(int(m.group(1)))
 
     mono_tab: dict[tuple[int, tuple[str, ...]], int] = {}
-    next_id = 32
+    next_id = 64
     synth_lines: list[str] = []
 
     def get_or_instantiate(base_id: int, targs: tuple[str, ...]) -> int:
@@ -84,8 +84,8 @@ def monomorphize(source: str) -> str:
         c_rtype = "".join(substitute_type(c, mapping) for c in rtype)
         while next_id in used_ids:
             next_id += 1
-        if next_id >= 64:
-            raise ValueError("monomorphization table full (max id f63 for current src/dit.s)")
+        if next_id >= 192:
+            raise ValueError("monomorphization table full (max synthesized id f191)")
         mid = next_id
         used_ids.add(mid)
         next_id += 1

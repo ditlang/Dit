@@ -1,0 +1,17 @@
+# std/borrow.dt — Runtime borrow-checker (RefCell<T>: shared &T and exclusive &mut T)
+# Header (3 i32 slots): [borrow_state, value, reserved]
+#   borrow_state == 0: unborrowed
+#   borrow_state >  0: N active shared borrows (&T)
+#   borrow_state == -1: 1 active exclusive borrow (&mut T)
+# f0 cell_new(val) -> handle
+f0 i>i S L1 H#3 S [ 1 #0 S [ + 1 #1 0 S [ + 1 #2 #0 1
+# f1 cell_borrow(c) -> value (or -1 if mutably borrowed)
+f1 i>i S L1 ] 0 ~ < 1 #0 #-1 S [ 0 + 1 #1 ] + 0 #1
+# f2 cell_release(c) -> 0 (or -1 if invalid)
+f2 i>i S L1 ] 0 ~ < 1 #1 #-1 S [ 0 - 1 #1 #0
+# f3 cell_borrow_mut(c) -> 1 if acquired, 0 if already borrowed
+f3 i>i ~ ! ] 0 #0 #0 S [ 0 #-1 #1
+# f4 cell_set_mut(c, val) -> 0 if mutably borrowed, -1 otherwise
+f4 ii>i ~ ! ] 0 #-1 #-1 S [ + 0 #1 1 #0
+# f5 cell_release_mut(c) -> 0 if released, -1 otherwise
+f5 i>i ~ ! ] 0 #-1 #-1 S [ 0 #0 #0

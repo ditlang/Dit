@@ -1,0 +1,12 @@
+# std/rc.dt — Reference-counted handle wrapper (Rc<T> with clone/count/drop)
+# Header (3 i32 slots): [refcount, value, alive_flag]
+# f0 rc_new(value) -> rc_handle (refcount = 1, alive = 1)
+f0 i>i S L1 H#3 S [ 1 #1 S [ + 1 #1 0 S [ + 1 #2 #1 1
+# f1 rc_clone(rc) -> rc_handle (increments refcount if alive, else -1)
+f1 i>i ~ = ] + 0 #2 #0 #-1 S [ 0 + ] 0 #1 #1 0
+# f2 rc_count(rc) -> current refcount (0 if dropped)
+f2 i>i ~ = ] + 0 #2 #0 #0 ] 0
+# f3 rc_get(rc) -> value (or -1 if dropped)
+f3 i>i ~ = ] + 0 #2 #0 #-1 ] + 0 #1
+# f4 rc_drop(rc) -> 1 if refcount just hit 0 (freed), 0 if still alive, -1 if double-drop
+f4 i>i ~ = ] + 0 #2 #0 #-1 S L1 - ] 0 #1 S [ 0 1 ~ < 1 #1 S [ + 0 #2 #0 #1 #0

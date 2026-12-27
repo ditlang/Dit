@@ -1295,20 +1295,20 @@ cmd_map_exec:
     ldp     x29, x30, [sp], #48
     ret
 
-// scan_fn_arities(x0=in_ptr, x1=in_len): populates fn_arity[0..63] (default 2)
+// scan_fn_arities(x0=in_ptr, x1=in_len): populates fn_arity[0..255] (default 2)
 scan_fn_arities:
     stp     x29, x30, [sp, #-48]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]
     stp     x21, x22, [sp, #32]
 
-    // Initialize fn_arity[0..63] = 2 (safe default)
+    // Initialize fn_arity[0..255] = 2 (safe default)
     adrp    x21, fn_arity@PAGE
     add     x21, x21, fn_arity@PAGEOFF
     mov     w2, #2
     mov     x3, #0
 .Lsfa_init:
-    cmp     x3, #64
+    cmp     x3, #256
     b.ge    .Lsfa_scan
     strb    w2, [x21, x3]
     add     x3, x3, #1
@@ -1327,7 +1327,7 @@ scan_fn_arities:
     add     x19, x19, #1
     bl      parse_i32_dec
     mov     w22, w0                 // fn_id
-    cmp     w22, #63
+    cmp     w22, #255
     b.hi    .Lsfa_skip
     bl      skip_hspace
     mov     w2, #0                  // arity count
@@ -1402,7 +1402,7 @@ cmd_check_exec:
     b.ge    .Lck_err_syntax
     bl      parse_i32_dec
     mov     w24, w0
-    cmp     w24, #63
+    cmp     w24, #255
     b.hi    .Lck_err_syntax
 
     adrp    x2, fn_exists@PAGE
@@ -1482,6 +1482,9 @@ cmd_check_exec:
     adrp    x2, err_has_net@PAGE
     add     x2, x2, err_has_net@PAGEOFF
     strb    wzr, [x2]
+    adrp    x2, err_has_sync@PAGE
+    add     x2, x2, err_has_sync@PAGEOFF
+    strb    wzr, [x2]
     cmp     x19, x20
     b.ge    .Lck_err_syntax
     ldrb    w0, [x19]
@@ -1507,8 +1510,14 @@ cmd_check_exec:
     cmp     w0, #'n'
     b.eq    .Lck_eff_net
     cmp     w0, #'m'
-    b.eq    .Lck_eff_ok
+    b.eq    .Lck_eff_sync
     b       .Lck_err_eff
+.Lck_eff_sync:
+    adrp    x2, err_has_sync@PAGE
+    add     x2, x2, err_has_sync@PAGEOFF
+    mov     w3, #1
+    strb    w3, [x2]
+    b       .Lck_eff_ok
 .Lck_eff_net:
     adrp    x2, err_has_net@PAGE
     add     x2, x2, err_has_net@PAGEOFF
@@ -2366,6 +2375,38 @@ check_expr:
     b       .Lce_ret
 
 .Lce_not_kq:
+    // Shared-memory threads + mutex + atomics: m <op> <a> <b> -> i (requires @m)
+    cmp     w27, #'m'
+    b.ne    .Lce_not_thr
+    adrp    x0, err_has_sync@PAGE
+    add     x0, x0, err_has_sync@PAGEOFF
+    ldrb    w0, [x0]
+    cbz     w0, .Lce_no_sync
+    mov     w28, #3
+.Lce_m_args:
+    cbz     w28, .Lce_m_ok
+    sub     w28, w28, #1
+    stp     x28, xzr, [sp, #-16]!
+    bl      check_expr
+    ldp     x28, xzr, [sp], #16
+    cbz     w0, .Lce_ret
+    cmp     w0, #'*'
+    b.eq    .Lce_m_args
+    cmp     w0, #'i'
+    b.ne    .Lce_ret_err
+    b       .Lce_m_args
+.Lce_m_ok:
+    mov     w0, #'i'
+    mov     w1, #0
+    b       .Lce_ret
+.Lce_no_sync:
+    adrp    x2, e_no_sync@PAGE
+    add     x2, x2, e_no_sync@PAGEOFF
+    mov     w0, #0
+    mov     w1, #1
+    b       .Lce_ret
+
+.Lce_not_thr:
     // Zero-copy send string literal directly from __TEXT,__const: Q <fd> "<str>" -> i (enforces @n)
     cmp     w27, #'Q'
     b.ne    .Lce_not_qsend
@@ -2601,7 +2642,7 @@ check_expr:
     cmp     x19, x20
     b.ge    .Lce_syn
     bl      parse_i32_dec
-    cmp     w0, #63
+    cmp     w0, #255
     b.hi    .Lce_syn
     adrp    x2, fn_arity@PAGE
     add     x2, x2, fn_arity@PAGEOFF
@@ -2760,7 +2801,7 @@ cmd_llvm_exec:
     add     x19, x19, #1
     bl      parse_i32_dec
     mov     w22, w0                 // fn id (multi-digit 0..63)
-    cmp     w22, #63
+    cmp     w22, #255
     b.hi    .Lll_err
     mov     x23, #0                 // temp register counter
 
@@ -4323,7 +4364,7 @@ llvm_emit_expr:
     b       .Lle_cid_lp
 .Lle_cid_dn:
     mov     w25, #2
-    cmp     w24, #63
+    cmp     w24, #255
     b.hi    .Lle_ca_go
     adrp    x0, fn_arity@PAGE
     add     x0, x0, fn_arity@PAGEOFF
@@ -4698,7 +4739,7 @@ cmd_compile_exec:
     add     x19, x19, #1
     bl      parse_i32_dec
     mov     w22, w0
-    cmp     w22, #63
+    cmp     w22, #255
     b.hi    .Lcg_err
 
     bl      skip_hspace
@@ -4884,7 +4925,7 @@ cmd_compile_exec:
     adrp    x0, need_sock_flag@PAGE
     add     x0, x0, need_sock_flag@PAGEOFF
     ldrb    w0, [x0]
-    cbz     w0, .Lcg_emit_pool
+    cbz     w0, .Lcg_chk_thr
     adrp    x0, need_mem_flag@PAGE
     add     x0, x0, need_mem_flag@PAGEOFF
     ldrb    w0, [x0]
@@ -4895,6 +4936,15 @@ cmd_compile_exec:
 .Lcg_sock_emit:
     adrp    x0, cg_sock_helper@PAGE
     add     x0, x0, cg_sock_helper@PAGEOFF
+    bl      emit_cstr
+
+.Lcg_chk_thr:
+    adrp    x0, need_thr_flag@PAGE
+    add     x0, x0, need_thr_flag@PAGEOFF
+    ldrb    w0, [x0]
+    cbz     w0, .Lcg_emit_pool
+    adrp    x0, cg_thr_helper@PAGE
+    add     x0, x0, cg_thr_helper@PAGEOFF
     bl      emit_cstr
 
 .Lcg_emit_pool:
@@ -6019,6 +6069,42 @@ compile_emit_expr:
     b       .Lcm_ret
 
 .Lcm_not_kq:
+    // Shared-memory threads + atomic mutex: m <op> <a> <b> -> w0
+    cmp     w24, #'m'
+    b.ne    .Lcm_not_thr
+    adrp    x0, need_mem_flag@PAGE
+    add     x0, x0, need_mem_flag@PAGEOFF
+    mov     w1, #1
+    strb    w1, [x0]
+    adrp    x0, need_thr_flag@PAGE
+    add     x0, x0, need_thr_flag@PAGEOFF
+    mov     w1, #1
+    strb    w1, [x0]
+    mov     w26, #0
+    bl      compile_emit_expr       // op
+    cmp     x0, #0
+    b.lt    .Lcm_ret
+    adrp    x0, cg_push@PAGE
+    add     x0, x0, cg_push@PAGEOFF
+    bl      emit_cstr
+    mov     w26, #0
+    bl      compile_emit_expr       // a
+    cmp     x0, #0
+    b.lt    .Lcm_ret
+    adrp    x0, cg_push@PAGE
+    add     x0, x0, cg_push@PAGEOFF
+    bl      emit_cstr
+    mov     w26, #0
+    bl      compile_emit_expr       // b
+    cmp     x0, #0
+    b.lt    .Lcm_ret
+    adrp    x0, cg_call_thr@PAGE
+    add     x0, x0, cg_call_thr@PAGEOFF
+    bl      emit_cstr
+    mov     x0, #0
+    b       .Lcm_ret
+
+.Lcm_not_thr:
     // Zero-copy send string literal directly from __TEXT,__const: Q <fd> "<str>" -> w0 = nbytes | -1
     cmp     w24, #'Q'
     b.ne    .Lcm_not_qsend
@@ -6352,7 +6438,7 @@ compile_emit_expr:
     b.ge    .Lcm_err
     bl      parse_i32_dec
     mov     w25, w0                 // target fn_id
-    cmp     w25, #63
+    cmp     w25, #255
     b.hi    .Lcm_err
     adrp    x2, fn_arity@PAGE
     add     x2, x2, fn_arity@PAGEOFF
@@ -7184,7 +7270,7 @@ cmd_test_exec:
     add     x19, x19, #1
     bl      parse_i32_dec
     mov     w2, w0
-    cmp     w2, #63
+    cmp     w2, #255
     b.hi    .Lts_p1_skip
     adrp    x3, fn_exists@PAGE
     add     x3, x3, fn_exists@PAGEOFF
@@ -7222,7 +7308,7 @@ cmd_test_exec:
     bl      skip_hspace
     bl      parse_i32_dec           // fn id (multi-digit 0..63)
     mov     w26, w0
-    cmp     w26, #63
+    cmp     w26, #255
     b.hi    .Lts_fail_this
 
     bl      skip_hspace
@@ -7578,7 +7664,7 @@ cmd_render_exec:
     b.ge    .Lrn_err
     bl      parse_i32_dec
     mov     w24, w0
-    cmp     w24, #63
+    cmp     w24, #255
     b.hi    .Lrn_err
 
     cbz     x26, .Lrn_no_sep
@@ -10309,6 +10395,7 @@ e_no_io:        .asciz "missing required effect @i"
 e_no_fs:        .asciz "missing required effect @f"
 e_no_time:      .asciz "missing required effect @t"
 e_no_net:       .asciz "missing required effect @n"
+e_no_sync:      .asciz "missing required effect @m"
 e_moved:        .asciz "use after move"
 e_slot:         .asciz "slot index out of bounds"
 e_mm:           .asciz "operand type mismatch"
@@ -10461,6 +10548,8 @@ cg_call_send:   .asciz "    mov w2, w0\n    ldr w1, [sp], #16\n    ldr w0, [sp],
 cg_call_close:  .asciz "    bl _dit_fd_close\n"
 cg_call_fork:   .asciz "    bl _dit_fork\n"
 cg_call_kq:     .asciz "    mov w2, w0\n    ldr w1, [sp], #16\n    ldr w0, [sp], #16\n    bl _dit_kqueue_op\n"
+cg_call_thr:    .asciz "    mov w2, w0\n    ldr w1, [sp], #16\n    ldr w0, [sp], #16\n    bl _dit_thr_op\n"
+cg_thr_helper:  .asciz "\n_dit_thr_entry:\n    stp x29, x30, [sp, #-16]!\n    mov x29, sp\n    bl _dit_f1\n    mov x0, #0\n    ldp x29, x30, [sp], #16\n    ret\n\n_dit_thr_op:\n    cbz w0, .Lth_spawn\n    cmp w0, #7\n    b.eq .Lth_join\n    mov w1, w1\n    adrp x10, dit_mem_cap@PAGE\n    ldr x12, [x10, dit_mem_cap@PAGEOFF]\n    cmp x1, x12\n    b.hs _dit_oob\n    adrp x10, dit_mem_ptr@PAGE\n    ldr x10, [x10, dit_mem_ptr@PAGEOFF]\n    add x10, x10, x1, lsl #2\n    cmp w0, #1\n    b.eq .Lth_lock\n    cmp w0, #2\n    b.eq .Lth_unlock\n    cmp w0, #3\n    b.eq .Lth_fadd\n    cmp w0, #4\n    b.eq .Lth_load\n    cmp w0, #5\n    b.eq .Lth_store\n    mov w0, #-1\n    ret\n.Lth_lock:\n    ldaxr w11, [x10]\n    cbnz w11, .Lth_lyield\n    mov w12, #1\n    stlxr w13, w12, [x10]\n    cbnz w13, .Lth_lock\n    mov w0, #0\n    ret\n.Lth_lyield:\n    yield\n    b .Lth_lock\n.Lth_unlock:\n    stlr wzr, [x10]\n    mov w0, #0\n    ret\n.Lth_fadd:\n    ldaxr w0, [x10]\n    add w11, w0, w2\n    stlxr w12, w11, [x10]\n    cbnz w12, .Lth_fadd\n    ret\n.Lth_load:\n    ldar w0, [x10]\n    ret\n.Lth_store:\n    stlr w2, [x10]\n    mov w0, #0\n    ret\n.Lth_spawn:\n    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    adrp x9, dit_thr_lock@PAGE\n    add x9, x9, dit_thr_lock@PAGEOFF\n.Lth_slk:\n    ldaxr w11, [x9]\n    cbnz w11, .Lth_syld\n    mov w12, #1\n    stlxr w13, w12, [x9]\n    cbnz w13, .Lth_slk\n    b .Lth_sfind\n.Lth_syld:\n    yield\n    b .Lth_slk\n.Lth_sfind:\n    adrp x10, dit_thrs@PAGE\n    add x10, x10, dit_thrs@PAGEOFF\n    mov x11, #0\n.Lth_sloop:\n    cmp x11, #64\n    b.hs .Lth_sfull\n    ldr x12, [x10, x11, lsl #3]\n    cbz x12, .Lth_salloc\n    add x11, x11, #1\n    b .Lth_sloop\n.Lth_salloc:\n    mov x12, #-1\n    str x12, [x10, x11, lsl #3]\n    stlr wzr, [x9]\n    str x11, [sp, #16]\n    add x0, sp, #24\n    str xzr, [sp, #24]\n    mov x3, x1\n    mov x1, #0\n    adrp x2, _dit_thr_entry@PAGE\n    add x2, x2, _dit_thr_entry@PAGEOFF\n    bl _pthread_create\n    ldr x11, [sp, #16]\n    cbnz w0, .Lth_sfail\n    ldr x12, [sp, #24]\n    adrp x10, dit_thrs@PAGE\n    add x10, x10, dit_thrs@PAGEOFF\n    str x12, [x10, x11, lsl #3]\n    mov w0, w11\n    ldp x29, x30, [sp], #32\n    ret\n.Lth_sfail:\n    adrp x10, dit_thrs@PAGE\n    add x10, x10, dit_thrs@PAGEOFF\n    str xzr, [x10, x11, lsl #3]\n    mov w0, #-1\n    ldp x29, x30, [sp], #32\n    ret\n.Lth_sfull:\n    stlr wzr, [x9]\n    mov w0, #-1\n    ldp x29, x30, [sp], #32\n    ret\n.Lth_join:\n    tbnz w1, #31, .Lth_jerr\n    cmp w1, #64\n    b.hs .Lth_jerr\n    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    mov w1, w1\n    adrp x10, dit_thrs@PAGE\n    add x10, x10, dit_thrs@PAGEOFF\n    ldr x0, [x10, x1, lsl #3]\n    cbz x0, .Lth_jfail\n    cmp x0, #-1\n    b.eq .Lth_jfail\n    str x1, [sp, #16]\n    mov x1, #0\n    bl _pthread_join\n    ldr x1, [sp, #16]\n    adrp x10, dit_thrs@PAGE\n    add x10, x10, dit_thrs@PAGEOFF\n    str xzr, [x10, x1, lsl #3]\n    ldp x29, x30, [sp], #32\n    ret\n.Lth_jfail:\n    mov w0, #-1\n    ldp x29, x30, [sp], #32\n    ret\n.Lth_jerr:\n    mov w0, #-1\n    ret\n\n.section __DATA,__bss\n.align 3\ndit_thrs: .space 512\ndit_thr_lock: .space 4\n.section __TEXT,__text,regular,pure_instructions\n.align 2\n"
 cg_sock_helper: .asciz "\n_dit_tcp_listen:\n    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    mov w9, w0\n    mov x0, #2\n    mov x1, #1\n    mov x2, #0\n    mov x16, #97\n    svc #0x80\n    b.cs .Ltl_err\n    mov x10, x0\n    mov w1, #1\n    str w1, [sp, #16]\n    mov x0, x10\n    mov x1, #0xffff\n    mov x2, #4\n    add x3, sp, #16\n    mov x4, #4\n    mov x16, #105\n    svc #0x80\n    mov x0, x10\n    mov x1, #6\n    mov x2, #1\n    add x3, sp, #16\n    mov x4, #4\n    mov x16, #105\n    svc #0x80\n    str xzr, [sp, #16]\n    str xzr, [sp, #24]\n    mov w1, #0x0210\n    strh w1, [sp, #16]\n    rev16 w1, w9\n    strh w1, [sp, #18]\n    mov w1, #0x007f\n    movk w1, #0x0100, lsl #16\n    str w1, [sp, #20]\n    mov x0, x10\n    add x1, sp, #16\n    mov x2, #16\n    mov x16, #104\n    svc #0x80\n    b.cs .Ltl_cl\n    mov x0, x10\n    mov x1, #16\n    mov x16, #106\n    svc #0x80\n    b.cs .Ltl_cl\n    mov w0, w10\n    ldp x29, x30, [sp], #32\n    ret\n.Ltl_cl:\n    mov x0, x10\n    mov x16, #6\n    svc #0x80\n.Ltl_err:\n    mov w0, #-1\n    ldp x29, x30, [sp], #32\n    ret\n\n_dit_tcp_accept:\n    mov x1, #0\n    mov x2, #0\n    mov x16, #30\n    svc #0x80\n    b.cs .Lta_err\n    ret\n.Lta_err:\n    mov w0, #-1\n    ret\n\n_dit_tcp_recv:\n    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    tbnz w2, #31, .Ltr_oob\n    mov w1, w1\n    mov w2, w2\n    add x11, x1, x2\n    adrp x12, dit_mem_cap@PAGE\n    ldr x12, [x12, dit_mem_cap@PAGEOFF]\n    cmp x11, x12\n    b.hi .Ltr_oob\n    adrp x11, dit_mem_ptr@PAGE\n    ldr x11, [x11, dit_mem_ptr@PAGEOFF]\n    add x11, x11, x1, lsl #2\n    mov x9, x0\n    mov x10, x2\n    mov x13, #0\n    sub sp, sp, #512\n.Ltr_loop:\n    cbz x10, .Ltr_done\n    mov x14, #512\n    cmp x10, x14\n    csel x2, x10, x14, lo\n    mov x0, x9\n    mov x1, sp\n    mov x16, #3\n    svc #0x80\n    b.cs .Ltr_err\n    cbz x0, .Ltr_done\n    mov x15, #0\n.Ltr_cp:\n    cmp x15, x0\n    b.hs .Ltr_next\n    ldrb w14, [sp, x15]\n    str w14, [x11, x13, lsl #2]\n    add x13, x13, #1\n    add x15, x15, #1\n    b .Ltr_cp\n.Ltr_next:\n    sub x10, x10, x0\n    cmp x0, #512\n    b.eq .Ltr_loop\n.Ltr_done:\n    mov w0, w13\n    add sp, sp, #512\n    ldp x29, x30, [sp], #32\n    ret\n.Ltr_oob:\n    mov x0, #2\n    mov x16, #1\n    svc #0x80\n.Ltr_err:\n    cbnz x13, .Ltr_done\n    mov w0, #-1\n    add sp, sp, #512\n    ldp x29, x30, [sp], #32\n    ret\n\n_dit_tcp_send:\n    stp x29, x30, [sp, #-32]!\n    mov x29, sp\n    tbnz w2, #31, .Lts_oob\n    mov w1, w1\n    mov w2, w2\n    add x11, x1, x2\n    adrp x12, dit_mem_cap@PAGE\n    ldr x12, [x12, dit_mem_cap@PAGEOFF]\n    cmp x11, x12\n    b.hi .Lts_oob\n    adrp x11, dit_mem_ptr@PAGE\n    ldr x11, [x11, dit_mem_ptr@PAGEOFF]\n    add x11, x11, x1, lsl #2\n    mov x9, x0\n    mov x10, x2\n    mov x13, #0\n    sub sp, sp, #512\n.Lts_loop:\n    cbz x10, .Lts_done\n    mov x14, #512\n    cmp x10, x14\n    csel x14, x10, x14, lo\n    mov x15, #0\n.Lts_cp:\n    cmp x15, x14\n    b.hs .Lts_wr\n    ldr w12, [x11, x13, lsl #2]\n    add x13, x13, #1\n    strb w12, [sp, x15]\n    add x15, x15, #1\n    b .Lts_cp\n.Lts_wr:\n    mov x15, #0\n    mov x17, x14\n.Lts_wloop:\n    cbz x17, .Lts_next\n    mov x0, x9\n    add x1, sp, x15\n    mov x2, x17\n    mov x16, #4\n    svc #0x80\n    b.cs .Lts_err\n    cbz x0, .Lts_err\n    sub x17, x17, x0\n    add x15, x15, x0\n    b .Lts_wloop\n.Lts_next:\n    sub x10, x10, x14\n    b .Lts_loop\n.Lts_done:\n    mov w0, w13\n    add sp, sp, #512\n    ldp x29, x30, [sp], #32\n    ret\n.Lts_oob:\n    mov x0, #2\n    mov x16, #1\n    svc #0x80\n.Lts_err:\n    cbnz x13, .Lts_done\n    mov w0, #-1\n    add sp, sp, #512\n    ldp x29, x30, [sp], #32\n    ret\n\n_dit_fd_close:\n    mov x16, #6\n    svc #0x80\n    b.cs .Lfc_err\n    mov w0, #0\n    ret\n.Lfc_err:\n    mov w0, #-1\n    ret\n\n_dit_fork:\n    mov x16, #2\n    svc #0x80\n    b.cs .Lfk_err\n    cbnz x1, .Lfk_child\n    ret\n.Lfk_child:\n    mov w0, #0\n    ret\n.Lfk_err:\n    mov w0, #-1\n    ret\n\n_dit_kqueue_op:\n    cbnz w0, .Lkq_not0\n    mov x16, #362\n    svc #0x80\n    b.cs .Lkq_err\n    ret\n.Lkq_not0:\n    cmp w0, #3\n    b.eq .Lkq_wait\n    cmp w0, #1\n    b.eq .Lkq_reg_r\n    cmp w0, #2\n    b.eq .Lkq_reg_w\n    cmp w0, #4\n    b.ne .Lkq_err\n    mov w9, #-7\n    mov x10, #1\n    sxtw x11, w2\n    b .Lkq_reg\n.Lkq_reg_r:\n    mov w9, #-1\n    mov w10, w2\n    mov x11, #0\n    b .Lkq_reg\n.Lkq_reg_w:\n    mov w9, #-2\n    mov w10, w2\n    mov x11, #0\n.Lkq_reg:\n    sub sp, sp, #48\n    str x10, [sp, #0]\n    strh w9, [sp, #8]\n    mov w12, #0x21\n    strh w12, [sp, #10]\n    str wzr, [sp, #12]\n    str x11, [sp, #16]\n    str x10, [sp, #24]\n    str xzr, [sp, #32]\n    str xzr, [sp, #40]\n    mov x0, x1\n    mov x1, sp\n    mov x2, #1\n    mov x3, #0\n    mov x4, #0\n    add x5, sp, #32\n    mov x16, #363\n    svc #0x80\n    add sp, sp, #48\n    b.cs .Lkq_err\n    mov w0, #0\n    ret\n.Lkq_wait:\n    sub sp, sp, #48\n    mov x5, #0\n    tbnz w2, #31, .Lkq_wcall\n    sxtw x9, w2\n    mov x10, #1000\n    sdiv x11, x9, x10\n    msub x12, x11, x10, x9\n    mov x10, #0x4240\n    movk x10, #0x000f, lsl #16\n    mul x12, x12, x10\n    str x11, [sp, #32]\n    str x12, [sp, #40]\n    add x5, sp, #32\n.Lkq_wcall:\n    mov x0, x1\n    mov x1, #0\n    mov x2, #0\n    mov x3, sp\n    mov x4, #1\n    mov x16, #363\n    svc #0x80\n    b.cs .Lkq_werr\n    cbz x0, .Lkq_wto\n    ldr w0, [sp, #0]\n    add sp, sp, #48\n    ret\n.Lkq_wto:\n    add sp, sp, #48\n    mov w0, #0\n    ret\n.Lkq_werr:\n    add sp, sp, #48\n.Lkq_err:\n    mov w0, #-1\n    ret\n"
 cg_call_pi:     .asciz "    bl _dit_print_i32\n    mov w0, #0\n"
 cg_pi_helper:   .asciz "\n_dit_print_i32:\n    stp x29, x30, [sp, #-48]!\n    mov x29, sp\n    add x1, sp, #40\n    mov w6, #'\n'\n    strb w6, [x1, #-1]!\n    mov w2, #1\n    mov w3, #0\n    cmp w0, #0\n    b.ge .Lpi_pos\n    neg w0, w0\n    mov w3, #1\n.Lpi_pos:\n    mov w4, #10\n.Lpi_div:\n    udiv w5, w0, w4\n    msub w6, w5, w4, w0\n    add w6, w6, #'0'\n    strb w6, [x1, #-1]!\n    add w2, w2, #1\n    mov w0, w5\n    cbnz w0, .Lpi_div\n    cbz w3, .Lpi_wr\n    mov w6, #'-'\n    strb w6, [x1, #-1]!\n    add w2, w2, #1\n.Lpi_wr:\n    mov x0, #1\n    mov x16, #4\n    svc #0x80\n    ldp x29, x30, [sp], #48\n    ret\n"
@@ -10622,14 +10711,15 @@ out_buf:        .space OUT_CAP
 param_names:    .space 640
 tmp_ident:      .space 64
 cur_ptypes:     .space 16
-fn_exists:      .space 64               // up to 64 functions (f0..f63)
-fn_arity:       .space 64               // arity (0..4) per function
-fn_body_ptr:    .space 512              // 64 * 8 bytes
+fn_exists:      .space 256              // up to 256 functions (f0..f255)
+fn_arity:       .space 256              // arity (0..4) per function
+fn_body_ptr:    .space 2048             // 256 * 8 bytes
 err_in_start:   .space 8
 err_has_io:     .space 1
 err_has_fs:     .space 1
 err_has_time:   .space 1
 err_has_net:    .space 1
+err_has_sync:   .space 1
 has_main_flag:  .space 1
 need_pi_flag:   .space 1
 need_cat_flag:  .space 1
@@ -10641,6 +10731,7 @@ need_net_flag:  .space 1
 need_http_flag: .space 1
 need_sock_flag: .space 1
 lib_mode_flag:  .space 1
+need_thr_flag:  .space 1
 slot_moved:     .space 16
 .align 2
 ll_last_lit:    .space 4
