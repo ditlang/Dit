@@ -1,0 +1,13 @@
+# std/hex.dt — Pure-Dit hexadecimal encoding/decoding over byte-packed U buffers (zero C, zero Python)
+
+# f0 nibble_to_hex(n) -> lowercase ASCII hex byte ('0'..'9', 'a'..'f') for n in 0..15
+f0 i>i ~ < 0 #10 + 0 #48 + 0 #87
+
+# f1 hex_to_nibble(ch) -> 0..15 for '0'..'9', 'a'..'f', 'A'..'F', else -1
+f1 i>i ~ ~ > 0 #47 < 0 #58 = #0 #1 - 0 #48 ~ ~ > 0 #64 < 0 #71 = #0 #1 - 0 #55 ~ ~ > 0 #96 < 0 #103 = #0 #1 - 0 #87 #-1
+
+# f2 emit_hex_byte(b) -> write 2 lowercase hex chars to stdout via w
+f2 i>v@i S w c0 / 0 #16 w c0 - 0 * / 0 #16 #16
+
+# f3 emit_hex_buf(base_slot, len) -> write hex encoding of len bytes from byte-packed U buffer at base_slot
+f3 ii>v@i S L2 #0 W < 2 1 S c2 U#1 0 2 #0 L2 + 2 #1

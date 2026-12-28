@@ -88,11 +88,12 @@ f0 >v@i S L0 H#4 S [ 0 #42 S [ + 0 #1 #58 p + ]0 ]+ 0 #1
 
 | Command | Purpose |
 |---|---|
-| `./dit new api [dir]` | Scaffold a cross-platform HTTP + SQLite API project (`dit.ps1` for Windows) |
+| `./dit new api\|cli\|plugin\|iot [dir]` | Scaffold an API, CLI, native plugin, or IoT project (`dit.ps1` for Windows) |
 | `./dit run <file.dt>` | Check, compile, link, and execute a native binary (auto-desugars `.dts`) |
 | `./dit build [--debug] [--lib\|--plugin] <file.dt> [out]` | Build binary, `.o`, or `.dylib`/`.so` (`DIT_TARGET=os-arch` supported) |
-| `./dit fmt [--check\|-w] <file.dt>` | Canonical formatter (like `gofmt`) |
-| `./dit doc <file.dt>` | Auto-generate Markdown API docs from comments (like `go doc`) |
+| `./dit fmt [--native] [--check\|-w] <file.dt>` | Canonical formatter (`--native`: pure-Dit mode, zero Python/C) |
+| `./dit doc [--native] <file.dt>` | Auto-generate Markdown API docs from comments (`--native`: pure-Dit mode) |
+| `./dit doctor` | Check toolchain, targets, libs, and runtimes |
 | `./dit embedded <target> <file.dt> <out.o>` | Build freestanding `no_std` MCU object (`thumbv6m`/`thumbv7em`/`rv32imc`) |
 | `./dit check [--json] <file.dt>` | Validate syntax, types, effects, moves, and slot bounds |
 | `./dit test [file.dt]` | Run inline `t<id>` assertions (or full 157-test suite) |
@@ -115,7 +116,7 @@ f0 >v@i S L0 H#4 S [ 0 #42 S [ + 0 #1 #58 p + ]0 ]+ 0 #1
 | `./dit sandbox <file.dt> [--allow=..] [--deny=..]` | Capability effect sandbox across imports (`exit 3` on deny) |
 | `./dit replay record\|verify <file.dt> <snap.json>` | Deterministic SHA-256 snapshot recording and replay |
 | `./dit context <file.dt> [--budget N]` | Token-budgeted context pack with dependency signatures |
-| `./dit tokens <file.dt> [--json]` | Byte, function, effect, and estimated token analyzer |
+| `./dit tokens [--native] <file.dt> [--json]` | Byte, function, effect, and estimated token analyzer (`--native`: pure-Dit mode) |
 | `./dit diff <old.dt> <new.dt>` | Semantic diff with *effect escalation* warnings |
 | `./dit bundle <entry.dt> [out.dt]` | Inline local imports into one self-contained `.dt` |
 | `./dit step <file.dt> [--max-steps N]` | Step-by-step slot (`0..7`) & heap execution tracer |
@@ -196,8 +197,8 @@ Measured on **Apple Silicon (macOS ARM64)** using [`tools/dit-bench.py`](tools/d
 
 - `src/dit.s` — pure macOS ARM64 stage-0 compiler (`f0..f255`, 32 local slots `0..7` + `$08..$31`, `J`/`U`/`o`/`m`/`k`/`K`/`Q`/`F`)
 - `compiler/` — fixed-point self-hosted `ditc.dt` (with `$08..$31` support), portable `ditc.ll`, freestanding `dit_nostd.ll` + MCU linker scripts (`targets/`), Linux ARM64/x86_64 & `epoll` backends
-- `std/` — `chan`, `string_u8`, `str_utils`, `utf8`, `hashmap`, `matrix`, `freelist`, `rc`, `borrow`, `typed_struct`, `result_ext`, `zeroize`, `i64`, `fixed`, `float_soft`, `http`, `json`, `task`, plus `hal/` (`gpio`, `uart`, `i2c`, `spi`, `adc`, `pwm`, `radio`)
-- `tools/` — unified CLI helpers including `dit-cross.sh` (13 presets), `dit-test-targets.sh`, `dit-agent.py`, `dit-debug-map.py`, `dit-embedded.sh`, `dit-fmt.py`, `dit-doc.py`, `release-tarball.sh`
+- `std/` — `chan`, `string_u8`, `str_utils`, `utf8`, `hashmap`, `matrix`, `freelist`, `rc`, `borrow`, `typed_struct`, `result_ext`, `zeroize`, `i64`, `fixed`, `float_soft`, `http`, `http_router`, `log_json`, `rate_limit`, `crc32`, `json`, `json_fmt`, `flag`, `base64`, `hex`, `task`, plus `hal/` (`gpio`, `uart`, `i2c`, `spi`, `adc`, `pwm`, `radio`)
+- `tools/` — unified CLI helpers including **9 pure-Dit CLI tools (~17 KB each)**: `dit-fmt.dt`, `dit-doc.dt`, `dit-tokens.dt`, `dit-strip.dt`, `dit-step.dt`, `dit-mcp.dt`, `dit-fuzz.dt`, `dit-sugar.dt`, `dit-bench-diff.dt`, plus `dit-cross.sh` (13 presets), `dit-test-targets.sh`, `dit-agent.py`, `dit-debug-map.py`, `dit-embedded.sh`, `dit-fmt.py`, `dit-doc.py`, `release-tarball.sh`
 - `docs/` — [SPEC.md](SPEC.md), [ROADMAP.md](ROADMAP.md), [PRODUCTION_ROADMAP.md](docs/PRODUCTION_ROADMAP.md), [ENTERPRISE_SCALING.md](docs/ENTERPRISE_SCALING.md), [ABI_STABILITY.md](docs/ABI_STABILITY.md), [STDLIB_STABILITY.md](docs/STDLIB_STABILITY.md), [V1_FREEZE_CHECKLIST.md](docs/V1_FREEZE_CHECKLIST.md), [SLOT_SPILL_RFC.md](docs/SLOT_SPILL_RFC.md), [DESIGN_V1.md](docs/DESIGN_V1.md), [V1_CORE_SPECS.md](docs/V1_CORE_SPECS.md), [dit-logo.png](docs/assets/dit-logo.png)
 - `benchmarks/ai-eval/` — reproducible source-bytes / estimated-token / binary-size eval script
 

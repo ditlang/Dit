@@ -1,0 +1,7 @@
+# std/base64.dt — Pure-Dit RFC 4648 Base64 encoder over byte-packed U buffers (zero C, zero Python)
+
+# f0 b64_char(idx) -> ASCII byte for 0..63 (A-Z, a-z, 0-9, +, /)
+f0 i>i ~ < 0 #26 + 0 #65 ~ < 0 #52 + 0 #71 ~ < 0 #62 - 0 #4 ~ = 0 #62 #43 #47
+
+# f1 b64_encode_buf(base_slot, len) -> RFC 4648 Base64 of len bytes from byte-packed U buffer at base_slot with '=' padding
+f1 ii>v@i S L2 #0 W < 2 1 S L3 U#1 0 2 #0 S L4 ~ < + 2 #1 1 U#1 0 + 2 #1 #0 #0 S L5 ~ < + 2 #2 1 U#1 0 + 2 #2 #0 #0 S w c0 / 3 #4 S w c0 + * - 3 * / 3 #4 #4 #16 / 4 #16 S ~ < + 2 #1 1 w c0 + * - 4 * / 4 #16 #16 #4 / 5 #64 w #61 S ~ < + 2 #2 1 w c0 - 5 * / 5 #64 #64 w #61 L2 + 2 #3

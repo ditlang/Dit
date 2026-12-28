@@ -31,7 +31,7 @@ usage() {
 Dit — unified CLI (version 0.13.0-alpha)
 
 Workflow:
-  ./dit new api|cli|plugin [dir]       Scaffold an API, CLI, or native plugin project
+  ./dit new api|cli|plugin|iot [dir]   Scaffold an API, CLI, plugin, or IoT project
   ./dit run <file.dt>                  Check, compile, link, and run native binary
   ./dit build [--debug] [--lib|--plugin] <f.dt>  Compile binary, .o, or .dylib/.so
   ./dit check [--json] <file.dt>       Type & effect check
@@ -172,8 +172,28 @@ EOF
                 echo "created plugin project: $dest"
                 echo "next: sh $dest/run.sh"
                 ;;
+            iot)
+                dest="${2:-my-iot}"
+                [ ! -e "$dest" ] || { echo "error: destination '$dest' already exists" >&2; exit 1; }
+                mkdir -p "$dest"
+                cp "$ROOT/apps/pi-sensor/sensor.dt" "$ROOT/apps/pi-sensor/udp_host.c" "$dest/"
+                cat > "$dest/run.sh" <<EOF
+#!/bin/sh
+set -eu
+DIR=\$(CDPATH= cd -- "\$(dirname -- "\$0")" && pwd)
+ROOT="$ROOT"
+"\$ROOT/dit" ffi "\$DIR/sensor.dt" "\$DIR/udp_host.c" "\$DIR/pi-sensor"
+if [ "\$#" -eq 0 ]; then
+    exec "\$DIR/pi-sensor" --dry-run 3 10
+fi
+exec "\$DIR/pi-sensor" "\$@"
+EOF
+                chmod +x "$dest/run.sh"
+                echo "created IoT project: $dest"
+                echo "next: sh $dest/run.sh"
+                ;;
             *)
-                echo "usage: ./dit new api|cli|plugin [dir]" >&2
+                echo "usage: ./dit new api|cli|plugin|iot [dir]" >&2
                 exit 2
                 ;;
         esac
