@@ -17,9 +17,9 @@
 If **R** is for data science and **PHP** is for web apps, **Dit** is for **ultra-compact systems logic, micro-plugins, and AI-agent-verified code**.
 
 - **Pure ARM64 bootstrap (zero C):** `build/dit` (**93 KB**) and the `kqueue` watcher `build/dit-watch` (**17 KB**) are written in pure macOS ARM64 assembly.
-- **Self-hosted & portable:** `compiler/ditc.dt` compiles itself to a byte-for-byte fixed point (`stage1.ll == stage2.ll`). Its portable LLVM IR bootstrap (`compiler/ditc.ll`) builds on Linux, Windows, and macOS with `clang -O3`.
+- **Self-hosted & portable:** `compiler/ditc.dt` compiles itself to a byte-for-byte fixed point (`stage1.ll == stage2.ll`). Its portable LLVM IR bootstrap (`compiler/ditc.ll`) targets Linux, Windows, macOS, Android, FreeBSD, and Wasm via `clang -O3` (**13 presets** in `tools/dit-cross.sh`, `10/10` local cross-compile PASS).
 - **Tiny binaries & low RAM:** Standalone executables compile to **16–35 KB** with **~1–2 MB** RSS and throughput close to Rust.
-- **Safe & explicit by default:** Dynamic OS heap with 64-bit bounds checks, checked arithmetic (`+? -? *? /?`), move checking (`M`), RAII arena scopes (`k`), and enforced effects (`@i`, `@f`, `@t`, `@n`, `@m`).
+- **Safe & explicit by default:** 32 local slots (`0..7` in registers, `$08..$31` spilled to `x29`-relative stack), dynamic OS heap with 64-bit bounds checks, checked arithmetic (`+? -? *? /?`), move checking (`M`), RAII arena scopes (`k`), and enforced effects (`@i`, `@f`, `@t`, `@n`, `@m`).
 
 ## Documentation & Playground
 
@@ -194,10 +194,11 @@ Measured on **Apple Silicon (macOS ARM64)** using [`tools/dit-bench.py`](tools/d
 
 ## Project Layout
 
-- `src/dit.s` — pure macOS ARM64 stage-0 compiler (`f0..f255`, `J`/`U`/`o`/`m`/`k`/`K`/`Q`/`F`)
-- `compiler/` — fixed-point self-hosted `ditc.dt`, portable `ditc.ll`, freestanding `dit_nostd.ll` + MCU linker scripts (`targets/`), Linux ARM64/x86_64 & `epoll` backends
+- `src/dit.s` — pure macOS ARM64 stage-0 compiler (`f0..f255`, 32 local slots `0..7` + `$08..$31`, `J`/`U`/`o`/`m`/`k`/`K`/`Q`/`F`)
+- `compiler/` — fixed-point self-hosted `ditc.dt` (with `$08..$31` support), portable `ditc.ll`, freestanding `dit_nostd.ll` + MCU linker scripts (`targets/`), Linux ARM64/x86_64 & `epoll` backends
 - `std/` — `chan`, `string_u8`, `str_utils`, `utf8`, `hashmap`, `matrix`, `freelist`, `rc`, `borrow`, `typed_struct`, `result_ext`, `zeroize`, `i64`, `fixed`, `float_soft`, `http`, `json`, `task`, plus `hal/` (`gpio`, `uart`, `i2c`, `spi`, `adc`, `pwm`, `radio`)
-- `docs/` — [SPEC.md](SPEC.md), [ROADMAP.md](ROADMAP.md), [PRODUCTION_ROADMAP.md](docs/PRODUCTION_ROADMAP.md), [ENTERPRISE_SCALING.md](docs/ENTERPRISE_SCALING.md), [ABI_STABILITY.md](docs/ABI_STABILITY.md), [DESIGN_V1.md](docs/DESIGN_V1.md), [V1_CORE_SPECS.md](docs/V1_CORE_SPECS.md), [dit-logo.png](docs/assets/dit-logo.png)
+- `tools/` — unified CLI helpers including `dit-cross.sh` (13 presets), `dit-test-targets.sh`, `dit-agent.py`, `dit-debug-map.py`, `dit-embedded.sh`, `dit-fmt.py`, `dit-doc.py`, `release-tarball.sh`
+- `docs/` — [SPEC.md](SPEC.md), [ROADMAP.md](ROADMAP.md), [PRODUCTION_ROADMAP.md](docs/PRODUCTION_ROADMAP.md), [ENTERPRISE_SCALING.md](docs/ENTERPRISE_SCALING.md), [ABI_STABILITY.md](docs/ABI_STABILITY.md), [STDLIB_STABILITY.md](docs/STDLIB_STABILITY.md), [V1_FREEZE_CHECKLIST.md](docs/V1_FREEZE_CHECKLIST.md), [SLOT_SPILL_RFC.md](docs/SLOT_SPILL_RFC.md), [DESIGN_V1.md](docs/DESIGN_V1.md), [V1_CORE_SPECS.md](docs/V1_CORE_SPECS.md), [dit-logo.png](docs/assets/dit-logo.png)
 - `benchmarks/ai-eval/` — reproducible source-bytes / estimated-token / binary-size eval script
 
 ## Status
