@@ -7903,6 +7903,8 @@ test_eval_expr:
     stp     x24, x25, [sp, #32]
 
     bl      skip_hspace
+    cmp     x19, x20
+    b.ge    .Lte_none
     ldrb    w24, [x19], #1
 
     // Slot '0'..'1'
@@ -7951,6 +7953,8 @@ test_eval_expr:
     b.ne    .Lte_not_call
     bl      parse_i32_dec
     mov     w25, w0
+    cmp     w25, #255
+    b.hi    .Lte_none
     bl      test_eval_expr          // arg0 -> w0
     stp     x0, xzr, [sp, #-16]!
     bl      test_eval_expr          // arg1 -> w0
@@ -7960,11 +7964,34 @@ test_eval_expr:
     adrp    x3, fn_body_ptr@PAGE
     add     x3, x3, fn_body_ptr@PAGEOFF
     ldr     x19, [x3, x25, lsl #3]
+    cbz     x19, .Lte_call_null
     bl      test_eval_expr
     ldp     x19, xzr, [sp], #16
     b       .Lte_ret
+.Lte_call_null:
+    ldp     x19, xzr, [sp], #16
+    b       .Lte_none
 
 .Lte_not_call:
+    // Only recurse for supported binary ops (+ - * / = ! < >)
+    cmp     w24, #'+'
+    b.eq    .Lte_bin_ok
+    cmp     w24, #'-'
+    b.eq    .Lte_bin_ok
+    cmp     w24, #'*'
+    b.eq    .Lte_bin_ok
+    cmp     w24, #'/'
+    b.eq    .Lte_bin_ok
+    cmp     w24, #'='
+    b.eq    .Lte_bin_ok
+    cmp     w24, #'!'
+    b.eq    .Lte_bin_ok
+    cmp     w24, #'<'
+    b.eq    .Lte_bin_ok
+    cmp     w24, #'>'
+    b.eq    .Lte_bin_ok
+    b       .Lte_none
+.Lte_bin_ok:
     mov     w25, #0
     ldrb    w0, [x19]
     cmp     w0, #'?'
@@ -10654,6 +10681,22 @@ skip_ws_all:
     b.eq    .Lsw_adv
     cmp     w0, #'\r'
     b.eq    .Lsw_adv
+    cmp     w0, #';'
+    b.ne    .Lsw_ret
+    add     x1, x19, #1
+    cmp     x1, x20
+    b.ge    .Lsw_ret
+    ldrb    w0, [x1]
+    cmp     w0, #';'
+    b.ne    .Lsw_ret
+.Lsw_cmt:
+    cmp     x19, x20
+    b.ge    .Lsw_done
+    ldrb    w0, [x19], #1
+    cmp     w0, #'\n'
+    b.ne    .Lsw_cmt
+    b       skip_ws_all
+.Lsw_ret:
     ret
 .Lsw_adv:
     add     x19, x19, #1
