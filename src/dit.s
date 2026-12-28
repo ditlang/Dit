@@ -1415,7 +1415,7 @@ scan_fn_arities:
     mov     w2, #2
     mov     x3, #0
 .Lsfa_init:
-    cmp     x3, #1024
+    cmp     x3, #2048
     b.ge    .Lsfa_scan
     strb    w2, [x21, x3]
     add     x3, x3, #1
@@ -1434,7 +1434,7 @@ scan_fn_arities:
     add     x19, x19, #1
     bl      parse_i32_dec
     mov     w22, w0                 // fn_id
-    cmp     w22, #1023
+    cmp     w22, #2047
     b.hi    .Lsfa_skip
     bl      skip_hspace
     mov     w2, #0                  // arity count
@@ -1509,7 +1509,7 @@ cmd_check_exec:
     b.ge    .Lck_err_syntax
     bl      parse_i32_dec
     mov     w24, w0
-    cmp     w24, #1023
+    cmp     w24, #2047
     b.hi    .Lck_err_syntax
 
     adrp    x2, fn_exists@PAGE
@@ -2818,7 +2818,7 @@ check_expr:
     cmp     x19, x20
     b.ge    .Lce_syn
     bl      parse_i32_dec
-    cmp     w0, #1023
+    cmp     w0, #2047
     b.hi    .Lce_syn
     adrp    x2, fn_arity@PAGE
     add     x2, x2, fn_arity@PAGEOFF
@@ -2977,7 +2977,7 @@ cmd_llvm_exec:
     add     x19, x19, #1
     bl      parse_i32_dec
     mov     w22, w0                 // fn id (multi-digit 0..63)
-    cmp     w22, #1023
+    cmp     w22, #2047
     b.hi    .Lll_err
     mov     x23, #0                 // temp register counter
 
@@ -4909,7 +4909,7 @@ llvm_emit_expr:
     b       .Lle_cid_lp
 .Lle_cid_dn:
     mov     w25, #2
-    cmp     w24, #1023
+    cmp     w24, #2047
     b.hi    .Lle_ca_go
     adrp    x0, fn_arity@PAGE
     add     x0, x0, fn_arity@PAGEOFF
@@ -5284,7 +5284,7 @@ cmd_compile_exec:
     add     x19, x19, #1
     bl      parse_i32_dec
     mov     w22, w0
-    cmp     w22, #1023
+    cmp     w22, #2047
     b.hi    .Lcg_err
 
     bl      skip_hspace
@@ -7034,7 +7034,7 @@ compile_emit_expr:
     b.ge    .Lcm_err
     bl      parse_i32_dec
     mov     w25, w0                 // target fn_id
-    cmp     w25, #1023
+    cmp     w25, #2047
     b.hi    .Lcm_err
     adrp    x2, fn_arity@PAGE
     add     x2, x2, fn_arity@PAGEOFF
@@ -7866,7 +7866,7 @@ cmd_test_exec:
     add     x19, x19, #1
     bl      parse_i32_dec
     mov     w2, w0
-    cmp     w2, #1023
+    cmp     w2, #2047
     b.hi    .Lts_p1_skip
     adrp    x3, fn_exists@PAGE
     add     x3, x3, fn_exists@PAGEOFF
@@ -7904,7 +7904,7 @@ cmd_test_exec:
     bl      skip_hspace
     bl      parse_i32_dec           // fn id (multi-digit 0..63)
     mov     w26, w0
-    cmp     w26, #1023
+    cmp     w26, #2047
     b.hi    .Lts_fail_this
 
     bl      skip_hspace
@@ -8060,7 +8060,7 @@ test_eval_expr:
     b.ne    .Lte_not_call
     bl      parse_i32_dec
     mov     w25, w0
-    cmp     w25, #1023
+    cmp     w25, #2047
     b.hi    .Lte_none
     bl      test_eval_expr          // arg0 -> w0
     stp     x0, xzr, [sp, #-16]!
@@ -8287,7 +8287,7 @@ cmd_render_exec:
     b.ge    .Lrn_err
     bl      parse_i32_dec
     mov     w24, w0
-    cmp     w24, #1023
+    cmp     w24, #2047
     b.hi    .Lrn_err
 
     cbz     x26, .Lrn_no_sep
@@ -10636,7 +10636,7 @@ clear_fn_tables:
     add     x0, x0, fn_exists@PAGEOFF
     mov     x1, #0
 .Lcft_loop:
-    cmp     x1, #1024
+    cmp     x1, #2048
     b.ge    .Lcft_done
     strb    wzr, [x0, x1]
     add     x1, x1, #1
@@ -11371,9 +11371,9 @@ out_buf:        .space OUT_CAP
 param_names:    .space 640
 tmp_ident:      .space 64
 cur_ptypes:     .space 32
-fn_exists:      .space 1024             // up to 1024 functions (f0..f1023)
-fn_arity:       .space 1024             // arity (0..4) per function
-fn_body_ptr:    .space 8192             // 1024 * 8 bytes
+fn_exists:      .space 2048             // up to 2048 functions (f0..f2047)
+fn_arity:       .space 2048             // arity (0..4) per function
+fn_body_ptr:    .space 16384            // 2048 * 8 bytes
 err_in_start:   .space 8
 err_has_io:     .space 1
 err_has_fs:     .space 1
