@@ -3,18 +3,44 @@
 # Emits a relocatable object file (.o) or WebAssembly object (.wasm) via clang.
 set -eu
 
+list_targets() {
+    cat <<'EOF'
+Built-in target presets (or pass any raw LLVM target triple):
+  linux-x86_64     x86_64-unknown-linux-gnu      (.o)
+  linux-arm64      aarch64-unknown-linux-gnu     (.o)
+  linux-armv7      armv7-unknown-linux-gnueabihf (.o)
+  linux-riscv64    riscv64-unknown-linux-gnu     (.o)
+  macos-arm64      arm64-apple-darwin            (.o)
+  macos-x86_64     x86_64-apple-darwin           (.o)
+  windows-x86_64   x86_64-pc-windows-msvc        (.obj)
+  windows-mingw    x86_64-w64-mingw32            (.o)
+  windows-arm64    aarch64-pc-windows-msvc       (.obj)
+  android-arm64    aarch64-linux-android24       (.o)
+  freebsd-x86_64   x86_64-unknown-freebsd        (.o)
+  wasm32           wasm32-unknown-unknown        (.wasm)
+  wasi             wasm32-unknown-wasi           (.wasm)
+EOF
+}
+
 usage() {
-    echo "usage: dit-cross.sh <target> <file.dt> [output]" >&2
-    echo "targets: wasm32, linux-arm64, linux-x86_64, macos-arm64, macos-x86_64, or any raw LLVM triple" >&2
+    echo "usage: dit-cross.sh <target|--list> <file.dt> [output]" >&2
+    list_targets >&2
     exit 1
 }
+
+if [ "${1:-}" = "--list" ] || [ "${1:-}" = "list" ]; then
+    list_targets
+    exit 0
+fi
 
 [ $# -ge 2 ] || usage
 [ $# -le 3 ] || usage
 
 TARGET=$1
 FILE=$2
-DIT=${DIT:-./build/dit}
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+DIT=${DIT:-"$ROOT/build/dit"}
+DITC=${DITC:-"$ROOT/build/ditc"}
 CLANG=${CLANG:-clang}
 
 case "$TARGET" in
@@ -22,12 +48,24 @@ case "$TARGET" in
         TRIPLE="wasm32-unknown-unknown"
         EXT=".wasm"
         ;;
+    wasi|wasm32-wasi)
+        TRIPLE="wasm32-unknown-wasi"
+        EXT=".wasm"
+        ;;
     linux-arm64|linux-aarch64)
         TRIPLE="aarch64-unknown-linux-gnu"
         EXT=".o"
         ;;
+    linux-armv7|linux-arm32|armv7-linux)
+        TRIPLE="armv7-unknown-linux-gnueabihf"
+        EXT=".o"
+        ;;
     linux-x86_64|linux-amd64)
         TRIPLE="x86_64-unknown-linux-gnu"
+        EXT=".o"
+        ;;
+    linux-riscv64|riscv64-linux)
+        TRIPLE="riscv64-unknown-linux-gnu"
         EXT=".o"
         ;;
     macos-arm64|darwin-arm64)
@@ -36,6 +74,26 @@ case "$TARGET" in
         ;;
     macos-x86_64|darwin-x86_64)
         TRIPLE="x86_64-apple-darwin"
+        EXT=".o"
+        ;;
+    windows-x86_64|win64)
+        TRIPLE="x86_64-pc-windows-msvc"
+        EXT=".obj"
+        ;;
+    windows-mingw|mingw64)
+        TRIPLE="x86_64-w64-mingw32"
+        EXT=".o"
+        ;;
+    windows-arm64|win-arm64)
+        TRIPLE="aarch64-pc-windows-msvc"
+        EXT=".obj"
+        ;;
+    android-arm64)
+        TRIPLE="aarch64-linux-android24"
+        EXT=".o"
+        ;;
+    freebsd-x86_64)
+        TRIPLE="x86_64-unknown-freebsd"
         EXT=".o"
         ;;
     wasm32*)
@@ -60,8 +118,8 @@ if [ ! -f "$FILE" ]; then
     exit 1
 fi
 
-if [ ! -x "$DIT" ]; then
-    echo "dit-cross: dit compiler not found or not executable: $DIT (run 'make' first or set DIT=...)" >&2
+if [ ! -x "$DIT" ] && [ ! -x "$DITC" ]; then
+    echo "dit-cross: dit compiler not found or not executable: $DIT (run 'make' or build compiler/ditc.ll)" >&2
     exit 1
 fi
 
@@ -77,8 +135,18 @@ TMP_LL=$(mktemp "${TMPDIR:-/tmp}/dit-cross.XXXXXX")
 TMP_ERR=$(mktemp "${TMPDIR:-/tmp}/dit-cross-err.XXXXXX")
 trap 'rm -f "$TMP_LL" "$TMP_ERR"' EXIT HUP INT TERM
 
-if ! "$DIT" llvm "$FILE" > "$TMP_LL"; then
-    echo "dit-cross: failed to generate LLVM IR for $FILE" >&2
+if [ -x "$DIT" ]; then
+    if ! "$DIT" llvm "$FILE" > "$TMP_LL"; then
+        echo "dit-cross: failed to generate LLVM IR for $FILE" >&2
+        exit 1
+    fi
+elif [ -x "$DITC" ]; then
+    if ! sed '/^[[:space:]]*#/d' "$FILE" | "$DITC" > "$TMP_LL"; then
+        echo "dit-cross: ditc failed to generate LLVM IR for $FILE" >&2
+        exit 1
+    fi
+else
+    echo "dit-cross: neither $DIT nor $DITC found (run 'make' or build compiler/ditc.ll)" >&2
     exit 1
 fi
 
@@ -88,8 +156,8 @@ if ! "$CLANG" -O3 --target="$TRIPLE" -x ir -c "$TMP_LL" -o "$OUT" 2>"$TMP_ERR"; 
         echo "dit-cross: target '$TRIPLE' is not supported by $CLANG" >&2
         echo "dit-cross: check available targets with: $CLANG -print-targets" >&2
         case "$TRIPLE" in
-            wasm32*)
-                echo "dit-cross: hint: Apple clang omits wasm32; install Homebrew LLVM (CLANG=/opt/homebrew/opt/llvm/bin/clang)" >&2
+            wasm32*|riscv*)
+                echo "dit-cross: hint: Apple clang omits $TRIPLE; install Homebrew LLVM (CLANG=/opt/homebrew/opt/llvm/bin/clang)" >&2
                 ;;
         esac
     else
