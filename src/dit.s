@@ -581,8 +581,8 @@ resolve_imports:
     adrp    x25, imp_seen_cnt@PAGE
     add     x25, x25, imp_seen_cnt@PAGEOFF
     ldr     x25, [x25]              // persistent seen_count across passes
-    adrp    x26, param_names@PAGE
-    add     x26, x26, param_names@PAGEOFF // reuse 10*64B slot table
+    adrp    x26, imp_seen_buf@PAGE
+    add     x26, x26, imp_seen_buf@PAGEOFF // dedicated 64*64B import dedup table
 
 .Limp_line:
     cmp     x19, x20
@@ -656,8 +656,8 @@ resolve_imports:
     add     x27, x27, #1
     b       .Limp_dedup
 .Limp_add_seen:
-    cmp     x25, #10
-    b.ge    .Limp_load_mod
+    cmp     x25, #64
+    b.ge    .Limp_line
     lsl     x28, x25, #6
     add     x1, x26, x28
     adrp    x0, tmp_ident@PAGE
@@ -11401,6 +11401,7 @@ ll_cur_bb:      .space 32
 imp_changed:    .space 1
 .align 3
 imp_seen_cnt:   .space 8
+imp_seen_buf:   .space 4096             // up to 64 unique imports (64B each)
 imp_mod_off:    .space 4
 .align 4
 str_pool_ptr:   .space 8
