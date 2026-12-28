@@ -1417,11 +1417,11 @@ cmd_check_exec:
     mov     x25, #0                 // nparams
     adrp    x26, cur_ptypes@PAGE
     add     x26, x26, cur_ptypes@PAGEOFF
-    // Reset ownership move table slot_moved[0..9] = 0 for this function
+    // Reset ownership move table slot_moved[0..31] = 0 for this function
     adrp    x2, slot_moved@PAGE
     add     x2, x2, slot_moved@PAGEOFF
-    str     xzr, [x2]
-    strh    wzr, [x2, #8]
+    stp     xzr, xzr, [x2]
+    stp     xzr, xzr, [x2, #16]
 .Lck_param:
     cmp     x19, x20
     b.ge    .Lck_err_syntax
@@ -1687,6 +1687,33 @@ cmd_check_exec:
     ldp     x29, x30, [sp], #80
     ret
 
+// parse_spill_slot: parses 2 decimal digits after '$' from [x19..x20)
+// Returns: w0 = slot index (8..31) on ok, or -1 on error.
+// Advances x19 by 2 on success. Clobbers x0..x3.
+parse_spill_slot:
+    add     x1, x19, #2
+    cmp     x1, x20
+    b.gt    .Lpss_err
+    ldrb    w1, [x19]
+    ldrb    w2, [x19, #1]
+    sub     w1, w1, #'0'
+    cmp     w1, #9
+    b.hi    .Lpss_err
+    sub     w2, w2, #'0'
+    cmp     w2, #9
+    b.hi    .Lpss_err
+    mov     w3, #10
+    madd    w0, w1, w3, w2
+    cmp     w0, #8
+    b.lt    .Lpss_err
+    cmp     w0, #31
+    b.gt    .Lpss_err
+    add     x19, x19, #2
+    ret
+.Lpss_err:
+    mov     w0, #-1
+    ret
+
 // check_expr: uses x19..x20, x25 (nparams), x26 (cur_ptypes)
 // Returns: x0 = base type (or '*' wildcard, or 0 err), x1 = wrap (0/'?'), x2 = err cstr
 check_expr:
@@ -1705,6 +1732,7 @@ check_expr:
     sub     w0, w27, #'0'
     cmp     w0, #9
     b.hi    .Lce_not_slot
+.Lce_slot_check:
     cmp     w0, w25
     b.hs    .Lce_slot_oob
     adrp    x2, slot_moved@PAGE
@@ -1721,6 +1749,15 @@ check_expr:
     b       .Lce_ret
 
 .Lce_not_slot:
+    // Spilled local slot $08..$31
+    cmp     w27, #'$'
+    b.ne    .Lce_not_spill_slot
+    bl      parse_spill_slot
+    cmp     w0, #0
+    b.lt    .Lce_slot_oob
+    b       .Lce_slot_check
+
+.Lce_not_spill_slot:
     // Integer literal #<digits>
     cmp     w27, #'#'
     b.ne    .Lce_not_lit
@@ -2135,7 +2172,17 @@ check_expr:
     cmp     x19, x20
     b.ge    .Lce_syn
     ldrb    w0, [x19], #1
+    cmp     w0, #'$'
+    b.ne    .Lce_move_digit
+    bl      parse_spill_slot
+    cmp     w0, #0
+    b.lt    .Lce_slot_oob
+    b       .Lce_move_have_slot
+.Lce_move_digit:
     sub     w0, w0, #'0'
+    cmp     w0, #9
+    b.hi    .Lce_slot_oob
+.Lce_move_have_slot:
     cmp     w0, w25
     b.hs    .Lce_slot_oob
     adrp    x2, slot_moved@PAGE
@@ -2540,15 +2587,23 @@ check_expr:
     b       .Lce_ret
 
 .Lce_not_seq:
-    // Let/assign: L <slot> <val> <body> (slots 0..3)
+    // Let/assign: L <slot> <val> (slots 0..7 or $08..$31)
     cmp     w27, #'L'
     b.ne    .Lce_not_let
     cmp     x19, x20
     b.ge    .Lce_syn
     ldrb    w0, [x19], #1
+    cmp     w0, #'$'
+    b.ne    .Lce_let_digit
+    bl      parse_spill_slot
+    cmp     w0, #0
+    b.lt    .Lce_slot_oob
+    b       .Lce_let_have_slot
+.Lce_let_digit:
     sub     w0, w0, #'0'
     cmp     w0, #7
     b.hi    .Lce_slot_oob
+.Lce_let_have_slot:
     // Save slot id & allow slot to be read in subsequent body
     stp     x0, xzr, [sp, #-16]!
     bl      check_expr
@@ -2594,11 +2649,14 @@ check_expr:
     cmp     w0, #'b'
     b.ne    .Lce_ret_err
 .Lce_if_cond_ok:
-    // Save pre-branch slot_moved[0..7] (single 64-bit word!)
+    // Save pre-branch slot_moved[0..31] (32 bytes)
     adrp    x2, slot_moved@PAGE
     add     x2, x2, slot_moved@PAGEOFF
-    ldr     x3, [x2]
-    stp     x3, xzr, [sp, #-16]!
+    sub     sp, sp, #32
+    ldp     x3, x4, [x2]
+    stp     x3, x4, [sp]
+    ldp     x3, x4, [x2, #16]
+    stp     x3, x4, [sp, #16]
     bl      check_expr
     cbz     w0, .Lce_if_err_pop
     mov     x28, x0                 // then base
@@ -2606,19 +2664,30 @@ check_expr:
     // Save then_moved, restore pre-branch slot_moved for else branch
     adrp    x2, slot_moved@PAGE
     add     x2, x2, slot_moved@PAGEOFF
-    ldr     x3, [x2]                // then_moved
-    ldr     x4, [sp]                // pre_moved
-    str     x4, [x2]
-    str     x3, [sp]
+    ldp     x3, x4, [x2]            // then_moved[0..15]
+    ldp     x5, x6, [sp]            // pre_moved[0..15]
+    stp     x5, x6, [x2]
+    stp     x3, x4, [sp]
+    ldp     x3, x4, [x2, #16]       // then_moved[16..31]
+    ldp     x5, x6, [sp, #16]       // pre_moved[16..31]
+    stp     x5, x6, [x2, #16]
+    stp     x3, x4, [sp, #16]
     bl      check_expr
     cbz     w0, .Lce_if_err_pop
     // Merge: slot_moved = then_moved | else_moved
     adrp    x2, slot_moved@PAGE
     add     x2, x2, slot_moved@PAGEOFF
-    ldr     x4, [x2]                // else_moved
-    ldp     x3, xzr, [sp], #16      // then_moved
-    orr     x4, x4, x3
-    str     x4, [x2]
+    ldp     x3, x4, [x2]
+    ldp     x5, x6, [sp]
+    orr     x3, x3, x5
+    orr     x4, x4, x6
+    stp     x3, x4, [x2]
+    ldp     x3, x4, [x2, #16]
+    ldp     x5, x6, [sp, #16]
+    orr     x3, x3, x5
+    orr     x4, x4, x6
+    stp     x3, x4, [x2, #16]
+    add     sp, sp, #32
     cmp     w0, #'*'
     b.eq    .Lce_if_use_then
     cmp     w28, #'*'
@@ -2632,7 +2701,7 @@ check_expr:
     mov     x1, x27
     b       .Lce_ret
 .Lce_if_err_pop:
-    add     sp, sp, #16
+    add     sp, sp, #32
     b       .Lce_ret
 
 .Lce_not_if:
@@ -3123,6 +3192,7 @@ llvm_emit_expr:
     sub     w0, w24, #'0'
     cmp     w0, #7
     b.hi    .Lle_not_slot
+.Lle_slot_load:
     mov     x25, x0                 // slot
     mov     x26, x23                // temp id
     add     x23, x23, #1
@@ -3142,6 +3212,15 @@ llvm_emit_expr:
     b       .Lle_ret
 
 .Lle_not_slot:
+    // Spilled local slot $08..$31
+    cmp     w24, #'$'
+    b.ne    .Lle_not_spill_slot
+    bl      parse_spill_slot
+    cmp     w0, #0
+    b.lt    .Lle_err
+    b       .Lle_slot_load
+
+.Lle_not_spill_slot:
     // Integer literal #<n> -> materialize as %t<k> = add i32 0, <n> (folded by clang -O3, eliminates ll_last_lit clobbering)
     cmp     w24, #'#'
     b.ne    .Lle_not_lit
@@ -3345,15 +3424,24 @@ llvm_emit_expr:
     b       .Lle_ret
 
 .Lle_not_seq:
-    // Let/assign: L <slot> <val>
+    // Let/assign: L <slot> <val> (slots 0..7 or $08..$31)
     cmp     w24, #'L'
     b.ne    .Lle_not_let
     cmp     x19, x20
     b.ge    .Lle_err
     ldrb    w25, [x19], #1
+    cmp     w25, #'$'
+    b.ne    .Lle_let_digit
+    bl      parse_spill_slot
+    cmp     w0, #0
+    b.lt    .Lle_err
+    mov     x25, x0
+    b       .Lle_let_have_slot
+.Lle_let_digit:
     sub     w25, w25, #'0'
     cmp     w25, #7
     b.hi    .Lle_err
+.Lle_let_have_slot:
     stp     x25, xzr, [sp, #-16]!
     bl      llvm_emit_expr          // val -> x0
     ldp     x25, xzr, [sp], #16
@@ -3484,26 +3572,18 @@ llvm_emit_expr:
     b.ne    .Lle_not_move
     cmp     x19, x20
     b.ge    .Lle_err
-    ldrb    w25, [x19], #1
-    sub     w25, w25, #'0'
-    cmp     w25, #7
+    ldrb    w0, [x19], #1
+    cmp     w0, #'$'
+    b.ne    .Lle_move_digit
+    bl      parse_spill_slot
+    cmp     w0, #0
+    b.lt    .Lle_err
+    b       .Lle_slot_load
+.Lle_move_digit:
+    sub     w0, w0, #'0'
+    cmp     w0, #7
     b.hi    .Lle_err
-    mov     x26, x23
-    add     x23, x23, #1
-    adrp    x0, ll_tmp_pfx@PAGE
-    add     x0, x0, ll_tmp_pfx@PAGEOFF
-    bl      emit_cstr
-    mov     x0, x26
-    bl      emit_i32_dec
-    adrp    x0, ll_load_s@PAGE
-    add     x0, x0, ll_load_s@PAGEOFF
-    bl      emit_cstr
-    mov     x0, x25
-    bl      emit_i32_dec
-    mov     w0, #'\n'
-    strb    w0, [x21], #1
-    mov     x0, x26
-    b       .Lle_ret
+    b       .Lle_slot_load
 
 .Lle_not_move:
     // Arena alloc: H <count> -> base index
@@ -5367,6 +5447,28 @@ compile_emit_expr:
     b       .Lcm_ret
 
 .Lcm_not_slot:
+    // Spilled local slot $08..$31 -> [x29, #(80 + (slot - 8) * 4)]
+    cmp     w24, #'$'
+    b.ne    .Lcm_not_spill_slot
+    bl      parse_spill_slot
+    cmp     w0, #0
+    b.lt    .Lcm_err
+.Lcm_emit_spill_ld:
+    sub     w25, w0, #8
+    lsl     w25, w25, #2
+    add     w25, w25, #80
+    adrp    x0, cg_spill_ld@PAGE
+    add     x0, x0, cg_spill_ld@PAGEOFF
+    bl      emit_cstr
+    mov     w0, w25
+    bl      emit_i32_dec
+    adrp    x0, cg_bracket_nl@PAGE
+    add     x0, x0, cg_bracket_nl@PAGEOFF
+    bl      emit_cstr
+    mov     x0, #0
+    b       .Lcm_ret
+
+.Lcm_not_spill_slot:
     // Integer literal #<n>
     cmp     w24, #'#'
     b.ne    .Lcm_not_lit
@@ -6119,6 +6221,13 @@ compile_emit_expr:
     cmp     x19, x20
     b.ge    .Lcm_err
     ldrb    w0, [x19], #1
+    cmp     w0, #'$'
+    b.ne    .Lcm_move_digit
+    bl      parse_spill_slot
+    cmp     w0, #0
+    b.lt    .Lcm_err
+    b       .Lcm_emit_spill_ld
+.Lcm_move_digit:
     sub     w0, w0, #'0'
     cmp     w0, #7
     b.hi    .Lcm_err
@@ -6666,12 +6775,34 @@ compile_emit_expr:
     b       .Lcm_ret
 
 .Lcm_not_seq:
-    // Let/assign: L <slot> <val> <body>
+    // Let/assign: L <slot> <val> (slots 0..7 or $08..$31)
     cmp     w24, #'L'
     b.ne    .Lcm_not_let
     cmp     x19, x20
     b.ge    .Lcm_err
     ldrb    w25, [x19], #1
+    cmp     w25, #'$'
+    b.ne    .Lcm_let_digit
+    bl      parse_spill_slot
+    cmp     w0, #0
+    b.lt    .Lcm_err
+    mov     x25, x0
+    mov     w26, #0
+    bl      compile_emit_expr       // val -> w0
+    cmp     x0, #0
+    b.lt    .Lcm_ret
+    sub     w25, w25, #8
+    lsl     w25, w25, #2
+    add     w25, w25, #80
+    adrp    x0, cg_spill_st@PAGE
+    add     x0, x0, cg_spill_st@PAGEOFF
+    bl      emit_cstr
+    mov     w0, w25
+    bl      emit_i32_dec
+    adrp    x0, cg_bracket_nl@PAGE
+    add     x0, x0, cg_bracket_nl@PAGEOFF
+    b       .Lcm_st_emit
+.Lcm_let_digit:
     sub     w25, w25, #'0'
     cmp     w25, #7
     b.hi    .Lcm_err
@@ -10791,11 +10922,14 @@ str_t_sum2:     .asciz ", failed: "
 cg_header:      .asciz "// Generated by dit compile v0.4 (arm64-apple-darwin)\n.section __TEXT,__text,regular,pure_instructions\n.align 2\n"
 cg_fn1:         .asciz "\n.globl _dit_f"
 cg_fn2:         .asciz "\n_dit_f"
-cg_fn_pro:      .asciz ":\n    stp x29, x30, [sp, #-80]!\n    mov x29, sp\n    stp x19, x20, [sp, #16]\n    stp x21, x22, [sp, #32]\n    stp x23, x24, [sp, #48]\n    stp x25, x26, [sp, #64]\n    mov w19, w0\n    mov w20, w1\n    mov w21, w2\n    mov w22, w3\n"
+cg_fn_pro:      .asciz ":\n    stp x29, x30, [sp, #-176]!\n    mov x29, sp\n    stp x19, x20, [sp, #16]\n    stp x21, x22, [sp, #32]\n    stp x23, x24, [sp, #48]\n    stp x25, x26, [sp, #64]\n    mov w19, w0\n    mov w20, w1\n    mov w21, w2\n    mov w22, w3\n"
 cg_pop_w:       .asciz "    ldr w"
 cg_pop_end:     .asciz ", [sp], #16\n"
 cg_bl_f:        .asciz "    bl _dit_f"
-cg_fn_epi:      .asciz "    ldp x25, x26, [sp, #64]\n    ldp x23, x24, [sp, #48]\n    ldp x21, x22, [sp, #32]\n    ldp x19, x20, [sp, #16]\n    ldp x29, x30, [sp], #80\n    ret\n"
+cg_fn_epi:      .asciz "    ldp x25, x26, [sp, #64]\n    ldp x23, x24, [sp, #48]\n    ldp x21, x22, [sp, #32]\n    ldp x19, x20, [sp, #16]\n    ldp x29, x30, [sp], #176\n    ret\n"
+cg_spill_ld:    .asciz "    ldr w0, [x29, #"
+cg_spill_st:    .asciz "    str w0, [x29, #"
+cg_bracket_nl:  .asciz "]\n"
 cg_slot0:       .asciz "    mov w0, w19\n"
 cg_slot1:       .asciz "    mov w0, w20\n"
 cg_slot2:       .asciz "    mov w0, w21\n"
@@ -10859,7 +10993,7 @@ cg_ld10_s0:     .asciz "    mov w10, w19\n"
 cg_ld10_s1:     .asciz "    mov w10, w20\n"
 cg_gauss_1:     .asciz "    cmp w19, #1\n    b.lt .Lcf_end_"
 cg_gauss_2:     .asciz "\n    sxtw x2, w19\n    add x3, x2, #1\n    mul x2, x2, x3\n    lsr x2, x2, #1\n    add w20, w20, w2\n.Lcf_end_"
-cg_gauss_3:     .asciz ":\n    mov w0, w20\n    ldp x25, x26, [sp, #64]\n    ldp x23, x24, [sp, #48]\n    ldp x21, x22, [sp, #32]\n    ldp x19, x20, [sp, #16]\n    ldp x29, x30, [sp], #80\n    ret\n"
+cg_gauss_3:     .asciz ":\n    mov w0, w20\n    ldp x25, x26, [sp, #64]\n    ldp x23, x24, [sp, #48]\n    ldp x21, x22, [sp, #32]\n    ldp x19, x20, [sp, #16]\n    ldp x29, x30, [sp], #176\n    ret\n"
 cg_main_head:   .asciz "\n.globl _main\n_main:\n    stp x29, x30, [sp, #-16]!\n    mov x29, sp\n    adrp x9, dit_argc@PAGE\n    str x0, [x9, dit_argc@PAGEOFF]\n    adrp x9, dit_argv@PAGE\n    str x1, [x9, dit_argv@PAGEOFF]\n"
 cg_main_minit:  .asciz "    bl _dit_mem_init\n"
 cg_main_tail:   .asciz "    bl _dit_f0\n    mov x0, #0\n    mov x16, #1\n    svc #0x80\n\n.section __DATA,__bss\n.align 3\ndit_argc: .space 8\ndit_argv: .space 8\n.section __TEXT,__text,regular,pure_instructions\n.align 2\n"
@@ -11046,7 +11180,7 @@ ll_phi_2:       .asciz ", %Lthen_"
 ll_phi_3:       .asciz " ], [ "
 ll_phi_4:       .asciz ", %Lelse_"
 ll_phi_5:       .asciz " ]\n"
-ll_allocas:     .asciz "  %s0 = alloca i32\n  store i32 %p0, ptr %s0\n  %s1 = alloca i32\n  store i32 %p1, ptr %s1\n  %s2 = alloca i32\n  store i32 %p2, ptr %s2\n  %s3 = alloca i32\n  store i32 %p3, ptr %s3\n  %s4 = alloca i32\n  %s5 = alloca i32\n  %s6 = alloca i32\n  %s7 = alloca i32\n"
+ll_allocas:     .asciz "  %s0 = alloca i32\n  store i32 %p0, ptr %s0\n  %s1 = alloca i32\n  store i32 %p1, ptr %s1\n  %s2 = alloca i32\n  store i32 %p2, ptr %s2\n  %s3 = alloca i32\n  store i32 %p3, ptr %s3\n  %s4 = alloca i32\n  %s5 = alloca i32\n  %s6 = alloca i32\n  %s7 = alloca i32\n  %s8 = alloca i32\n  %s9 = alloca i32\n  %s10 = alloca i32\n  %s11 = alloca i32\n  %s12 = alloca i32\n  %s13 = alloca i32\n  %s14 = alloca i32\n  %s15 = alloca i32\n  %s16 = alloca i32\n  %s17 = alloca i32\n  %s18 = alloca i32\n  %s19 = alloca i32\n  %s20 = alloca i32\n  %s21 = alloca i32\n  %s22 = alloca i32\n  %s23 = alloca i32\n  %s24 = alloca i32\n  %s25 = alloca i32\n  %s26 = alloca i32\n  %s27 = alloca i32\n  %s28 = alloca i32\n  %s29 = alloca i32\n  %s30 = alloca i32\n  %s31 = alloca i32\n"
 ll_load_s:      .asciz " = load i32, ptr %s"
 ll_store_1:     .asciz "  store i32 "
 ll_store_2:     .asciz ", ptr %s"
@@ -11086,7 +11220,7 @@ map_buf:        .space MAP_CAP
 out_buf:        .space OUT_CAP
 param_names:    .space 640
 tmp_ident:      .space 64
-cur_ptypes:     .space 16
+cur_ptypes:     .space 32
 fn_exists:      .space 256              // up to 256 functions (f0..f255)
 fn_arity:       .space 256              // arity (0..4) per function
 fn_body_ptr:    .space 2048             // 256 * 8 bytes
@@ -11108,7 +11242,7 @@ need_http_flag: .space 1
 need_sock_flag: .space 1
 lib_mode_flag:  .space 1
 need_thr_flag:  .space 1
-slot_moved:     .space 16
+slot_moved:     .space 32
 .align 2
 ll_last_lit:    .space 4
 ll_emit_main:   .space 1
