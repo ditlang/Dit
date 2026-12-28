@@ -1,0 +1,13 @@
+# std/crc32.dt — IEEE 802.3 CRC-32 checksum over byte-packed U buffers (poly 0xEDB88320, bit-by-bit)
+
+# f0 crc32_update(crc, byte_val) -> updated CRC state (unfinalized; start at -1, finish with bxor -1)
+f0 ii>i S L0 c3 0 1 S L2 #0 S W < 2 #8 S L3 c2 0 S L4 - 0 * 3 #2 S L0 ~ ! 4 #0 c3 3 #-306674912 3 L2 + 2 #1 0
+
+# f1 crc32_buf(base_slot, len) -> IEEE 802.3 CRC-32 of len bytes stored via U at base_slot
+f1 ii>i S L2 #-1 S L3 #0 S W < 3 1 S L2 c0 2 U#1 0 3 #0 L3 + 3 #1 c3 2 #-1
+
+# f2 lshr1(x): unsigned 32-bit logical right shift by 1
+f2 i>i ~ < 0 #0 + / - 0 - #-2147483647 #1 #2 #1073741824 / 0 #2
+
+# f3 bxor(a, b): exact 32-bit bitwise XOR using wrapping arithmetic
+f3 ii>i S L2 #0 S L3 #1 S L4 #0 S W < 4 #32 S L5 c2 0 S L6 c2 1 S L2 ~ ! - 0 * 5 #2 - 1 * 6 #2 + 2 3 2 S L0 5 S L1 6 S L3 * 3 #2 L4 + 4 #1 2

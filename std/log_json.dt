@@ -1,0 +1,11 @@
+# std/log_json.dt — Pure-Dit structured JSON log emitter to stdout (zero C, zero snprintf)
+u std/json_fmt.dt +10
+
+# f0 log_kv_i(key_ch, val): emit '{"<k>":<val>}\n'
+f0 ii>v@i S c10 S c16 0 S c14 1 S c11 P"\n"
+
+# f1 log_req(status, latency_ms): emit '{"status":<status>,"ms":<latency_ms>}\n'
+f1 ii>v@i S c10 S c15 S P"status" S c15 S P":" S c14 0 S c12 S c15 S P"ms" S c15 S P":" S c14 1 S c11 P"\n"
+
+# f2 log_err(code): emit '{"level":"err","code":<code>}\n'
+f2 i>v@i S c10 S c15 S P"level" S c15 S P":" S c15 S P"err" S c15 S c12 S c15 S P"code" S c15 S P":" S c14 0 S c11 P"\n"

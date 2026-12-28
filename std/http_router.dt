@@ -1,0 +1,13 @@
+# std/http_router.dt — Pure-Dit HTTP method and route matching helpers (zero C, zero heap alloc)
+
+# f0 method_code(ch) -> 1:GET ('G'=71), 2:POST ('P'=80), 3:PATCH ('T'=84), 4:DELETE ('D'=68), 0:unknown
+f0 i>i ~ = 0 #71 #1 ~ = 0 #80 #2 ~ = 0 #84 #3 ~ = 0 #68 #4 #0
+
+# f1 route_match(method_ch, path_ch) -> 1:health (G/h), 2:metrics (G/m), 3:list (G/t), 4:create (P/t), 5:toggle (T/t), 6:delete (D/t), 0:not_found
+f1 ii>i ~ = 0 #71 ~ = 1 #104 #1 ~ = 1 #109 #2 ~ = 1 #116 #3 #0 ~ = 0 #80 ~ = 1 #116 #4 #0 ~ = 0 #84 ~ = 1 #116 #5 #0 ~ = 0 #68 ~ = 1 #116 #6 #0 #0
+
+# f2 status_code(route_id) -> 200 (1,2,3,5,6), 201 (4), 404 (0)
+f2 i>i ~ = 0 #0 #404 ~ = 0 #4 #201 ~ > 0 #0 ~ < 0 #7 #200 #404 #404
+
+# f3 is_error_status(code) -> 1 if >= 400 else 0
+f3 i>i ~ > 0 #399 #1 #0

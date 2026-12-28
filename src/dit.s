@@ -703,10 +703,21 @@ resolve_imports:
     ldr     w2, [x2]
     cbz     w2, .Limp_mod_cp_raw
 
-    // Remap line starting with 'f': parse id, emit 'f' + (id + off), then copy rest remapping c<id>
+    // Remap line starting with 'f' (or 'u ' transitive import) by imp_mod_off
     ldrb    w0, [x23]
     cmp     w0, #'f'
+    b.eq    .Limp_mod_f_remap
+    cmp     w0, #'u'
     b.ne    .Limp_mod_cp_raw
+    add     x1, x23, #1
+    cmp     x1, x24
+    b.ge    .Limp_mod_cp_raw
+    ldrb    w1, [x1]
+    cmp     w1, #' '
+    b.ne    .Limp_mod_cp_raw
+    b       .Limp_mod_u_remap
+
+.Limp_mod_f_remap:
     strb    w0, [x21], #1
     add     x23, x23, #1
     // parse decimal id at x23..x24
@@ -738,7 +749,13 @@ resolve_imports:
     b.eq    .Limp_mod_body_nl
     cmp     w0, #'c'
     b.ne    .Limp_mod_bemit
-    // Remap c<id> -> c<id + offset>
+    // Remap c<id> -> c<id + offset> ONLY when followed by a digit (preserve "code" etc.)
+    cmp     x23, x24
+    b.ge    .Limp_mod_bemit
+    ldrb    w4, [x23]
+    sub     w5, w4, #'0'
+    cmp     w5, #9
+    b.hi    .Limp_mod_bemit
     strb    w0, [x21], #1
     mov     w3, #0
 .Limp_cid:
@@ -763,6 +780,96 @@ resolve_imports:
     strb    w0, [x21], #1
     b       .Limp_mod_body
 .Limp_mod_body_nl:
+    strb    w0, [x21], #1
+    b       .Limp_mod_line
+
+.Limp_mod_u_remap:
+    // Emit 'u ' and copy module path, accumulating +<child_off> + w2 (parent imp_mod_off)
+    mov     w0, #'u'
+    strb    w0, [x21], #1
+    mov     w0, #' '
+    strb    w0, [x21], #1
+    add     x23, x23, #2
+.Limp_u_ws1:
+    cmp     x23, x24
+    b.ge    .Limp_mod_nl
+    ldrb    w0, [x23]
+    cmp     w0, #' '
+    b.eq    .Limp_u_ws1_sk
+    cmp     w0, #'\t'
+    b.ne    .Limp_u_path
+.Limp_u_ws1_sk:
+    add     x23, x23, #1
+    b       .Limp_u_ws1
+.Limp_u_path:
+    cmp     x23, x24
+    b.ge    .Limp_u_off_done
+    ldrb    w0, [x23]
+    cmp     w0, #' '
+    b.eq    .Limp_u_ws2
+    cmp     w0, #'\t'
+    b.eq    .Limp_u_ws2
+    cmp     w0, #'\r'
+    b.eq    .Limp_u_ws2
+    cmp     w0, #'\n'
+    b.eq    .Limp_u_off_done
+    strb    w0, [x21], #1
+    add     x23, x23, #1
+    b       .Limp_u_path
+.Limp_u_ws2:
+    mov     w3, #0
+.Limp_u_ws2_lp:
+    cmp     x23, x24
+    b.ge    .Limp_u_off_done
+    ldrb    w0, [x23]
+    cmp     w0, #' '
+    b.eq    .Limp_u_ws2_sk
+    cmp     w0, #'\t'
+    b.ne    .Limp_u_plus
+.Limp_u_ws2_sk:
+    add     x23, x23, #1
+    b       .Limp_u_ws2_lp
+.Limp_u_plus:
+    cmp     w0, #'+'
+    b.ne    .Limp_u_skip_eol
+    add     x23, x23, #1
+.Limp_u_dig:
+    cmp     x23, x24
+    b.ge    .Limp_u_skip_eol
+    ldrb    w4, [x23]
+    sub     w5, w4, #'0'
+    cmp     w5, #9
+    b.hi    .Limp_u_skip_eol
+    mov     w6, #10
+    mul     w3, w3, w6
+    add     w3, w3, w5
+    add     x23, x23, #1
+    b       .Limp_u_dig
+.Limp_u_skip_eol:
+    cmp     x23, x24
+    b.ge    .Limp_u_emit_off
+    ldrb    w0, [x23], #1
+    cmp     w0, #'\n'
+    b.ne    .Limp_u_skip_eol
+    b       .Limp_u_emit_off
+.Limp_u_off_done:
+    mov     w3, #0
+    cmp     x23, x24
+    b.ge    .Limp_u_emit_off
+    ldrb    w0, [x23]
+    cmp     w0, #'\n'
+    b.ne    .Limp_u_emit_off
+    add     x23, x23, #1
+.Limp_u_emit_off:
+    mov     w0, #' '
+    strb    w0, [x21], #1
+    mov     w0, #'+'
+    strb    w0, [x21], #1
+    add     w0, w3, w2
+    stp     x2, xzr, [sp, #-16]!
+    bl      emit_i32_dec
+    ldp     x2, xzr, [sp], #16
+    mov     w0, #'\n'
     strb    w0, [x21], #1
     b       .Limp_mod_line
 
