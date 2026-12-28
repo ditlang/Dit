@@ -1,0 +1,26 @@
+# std/json_fmt.dt — Pure-Dit compact JSON emitter (zero C, zero snprintf, zero heap alloc)
+# Outputs compact JSON directly to stdout via P/w for HTTP APIs and MCP servers.
+
+# f0 json_obj_open(): emit '{'
+f0 >v@i P"{"
+
+# f1 json_obj_close(): emit '}'
+f1 >v@i P"}"
+
+# f2 json_comma(): emit ','
+f2 >v@i P","
+
+# f3 json_bool(b): emit 'true' if b != 0 else 'false'
+f3 i>v@i ~ = 0 #0 P"false" P"true"
+
+# f4 json_i32(v): emit signed decimal i32 via w (0, positive, negative; recursive, no arena alloc)
+f4 i>v@i ~ < 0 #0 S w #45 ~ = 0 #-2147483648 P"2147483648" c4 - #0 0 ~ > 0 #9 S c4 / 0 #10 w + #48 - 0 * / 0 #10 #10 w + #48 0
+
+# f5 json_quote(): emit '"' (ASCII 34) since Dit P"..." literals do not escape quotes
+f5 >v@i w #34
+
+# f6 json_key_char(k): emit '"<k>":' for a 1-byte ASCII key
+f6 i>v@i S c5 S w 0 S c5 P":"
+
+# f7 json_status_ok(id, done_flag): emit '{"id":<id>,"done":<true|false>}\n'
+f7 ii>v@i S c0 S c5 S P"id" S c5 S P":" S c4 0 S c2 S c5 S P"done" S c5 S P":" S c3 1 S c1 P"\n"

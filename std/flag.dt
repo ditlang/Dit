@@ -1,0 +1,13 @@
+# std/flag.dt — Pure-Dit minimal config/CLI validation helpers
+# f0 is_dash(ch) -> 1 if '-' (45) else 0
+f0 i>i ~ = 0 #45 #1 #0
+# f1 is_digit(ch) -> 1 if '0'..'9' (48..57) else 0
+f1 i>i ~ > 0 #47 ~ < 0 #58 #1 #0 #0
+# f2 digit_val(ch) -> 0..9 or -1
+f2 i>i ~ > 0 #47 ~ < 0 #58 - 0 #48 #-1 #-1
+# f3 valid_port(port) -> 1 if 1..65535 else 0
+f3 i>i ~ > 0 #0 ~ < 0 #65536 #1 #0 #0
+# f4 clamp_range(x, lo, hi) -> clamped i32
+f4 iii>i ~ < 0 1 1 ~ > 0 2 2 0
+# f5 parse_bool_ch(ch) -> 1 for '1'/'t'/'T'/'y'/'Y', 0 for '0'/'f'/'F'/'n'/'N', -1 otherwise
+f5 i>i ~ = 0 #49 #1 ~ = 0 #116 #1 ~ = 0 #84 #1 ~ = 0 #121 #1 ~ = 0 #89 #1 ~ = 0 #48 #0 ~ = 0 #102 #0 ~ = 0 #70 #0 ~ = 0 #110 #0 ~ = 0 #78 #0 #-1
