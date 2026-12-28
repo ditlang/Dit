@@ -1,0 +1,27 @@
+# tools/dit-fmt.dt — Self-hosted canonical Dit formatter (zero Python, zero C, 16 KB binary)
+# Reads .dt from stdin via q, collapses redundant spaces/tabs outside "...", trims EOL, writes stdout via w.
+# State heap struct h (5 i32 slots): [in_q, esc, pending_sp, at_bol, in_comment]
+
+# f1 flush_sp(h): emit single space if pending_sp == 1, then clear pending_sp
+f1 i>v@i ~ = ] + 0 #2 #1 S w #32 [ + 0 #2 #0 P""
+
+# f2 on_newline(h): emit '\n' and reset line/quote state
+f2 i>v@i S w #10 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 S [ + 0 #3 #1 [ + 0 #4 #0
+
+# f3 on_quote_char(h, ch): emit byte verbatim while tracking backslash escapes
+f3 ii>v@i S w 1 ~ = ] + 0 #1 #1 [ + 0 #1 #0 ~ = 1 #92 [ + 0 #1 #1 ~ = 1 #34 [ 0 #0 P""
+
+# f4 on_ws(h): mark pending space when not at beginning of line
+f4 i>v@i ~ = ] + 0 #3 #0 [ + 0 #2 #1 P""
+
+# f5 on_emit(h, ch): flush pending space, clear at_bol, emit byte
+f5 ii>v@i S c1 0 S [ + 0 #3 #0 w 1
+
+# f6 on_normal(h, ch): handle comments, quotes, whitespace, and code bytes
+f6 ii>v@i ~ = ] + 0 #4 #1 S w 1 [ + 0 #3 #0 ~ = 1 #35 S [ + 0 #4 #1 c5 0 1 ~ = 1 #34 S [ 0 #1 c5 0 1 ~ = 1 #32 c4 0 ~ = 1 #9 c4 0 c5 0 1
+
+# f7 step(h, ch): dispatch one input byte
+f7 ii>v@i ~ = 1 #13 P"" ~ = 1 #10 c2 0 ~ = ] 0 #1 c3 0 1 c6 0 1
+
+# f0 main(): allocate state, stream stdin -> stdout
+f0 >v@i S L0 H#5 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 S [ + 0 #3 #1 S [ + 0 #4 #0 S L1 q W ! 1 #-1 S c7 0 1 L1 q

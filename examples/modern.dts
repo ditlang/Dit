@@ -1,0 +1,3 @@
+// examples/modern.dts — Human-friendly Dit (.dts) compiling to a 16.5 KB native binary
+// Uses named variables (auto-mapped to slots 4..7 / $08..$31), if/else, for-loop, and array literals.
+f0 >v@i S let price = 100 S let tax = 11 S let total = + price tax S p total S p if > total #110 { #1 } else { #0 } S L1 #0 S for $08 in 1..6 { L1 + 1 $08 } p 1

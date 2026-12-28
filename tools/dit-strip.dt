@@ -1,0 +1,27 @@
+# tools/dit-strip.dt — Self-hosted pure-Dit comment stripper (zero Python, zero C)
+# Reads .dt/.dts from stdin via q, drops # comment lines and inline // comments outside "...", writes stdout via w.
+# State heap struct h (6 i32 slots): [in_q, esc, in_hash, in_sl, pending_slash, at_bol]
+
+# f1 flush_slash(h): emit buffered '/' if pending_slash == 1
+f1 i>v@i ~ = ] + 0 #4 #1 S w #47 S [ + 0 #4 #0 [ + 0 #5 #0 P""
+
+# f2 on_newline(h): end comment/quote state; suppress '\n' for full # comment lines
+f2 i>v@i S ~ = ] + 0 #2 #1 P"" S c1 0 w #10 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 S [ + 0 #3 #0 S [ + 0 #4 #0 [ + 0 #5 #1
+
+# f3 on_quote_char(h, ch): emit byte inside "..." while tracking backslash escapes
+f3 ii>v@i S w 1 ~ = ] + 0 #1 #1 [ + 0 #1 #0 ~ = 1 #92 [ + 0 #1 #1 ~ = 1 #34 [ 0 #0 P""
+
+# f4 on_emit(h, ch): flush pending '/', clear at_bol, emit byte
+f4 ii>v@i S c1 0 S [ + 0 #5 #0 w 1
+
+# f5 on_normal(h, ch): handle active comments and pending '/' before code dispatch
+f5 ii>v@i ~ = ] + 0 #2 #1 P"" ~ = ] + 0 #3 #1 P"" ~ = ] + 0 #4 #1 ~ = 1 #47 S [ + 0 #4 #0 S [ + 0 #3 #1 [ + 0 #5 #0 S c1 0 c6 0 1 c6 0 1
+
+# f6 on_code(h, ch): handle '/', '#', '"', and normal code bytes
+f6 ii>v@i ~ = 1 #47 [ + 0 #4 #1 ~ = 1 #35 ~ = ] + 0 #5 #1 [ + 0 #2 #1 c4 0 1 ~ = 1 #34 S [ 0 #1 c4 0 1 c4 0 1
+
+# f7 step(h, ch): dispatch one input byte
+f7 ii>v@i ~ = 1 #13 P"" ~ = 1 #10 c2 0 ~ = ] 0 #1 c3 0 1 c5 0 1
+
+# f0 main(): allocate state, stream stdin -> stdout, flush trailing '/'
+f0 >v@i S L0 H#6 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 S [ + 0 #3 #0 S [ + 0 #4 #0 S [ + 0 #5 #1 S L1 q S W ! 1 #-1 S c7 0 1 L1 q c1 0

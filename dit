@@ -150,9 +150,16 @@ EOF
                 *) break ;;
             esac
         done
-        [ "$#" -ge 1 ] || { echo "usage: ./dit build [--debug] [--lib|--plugin] <file.dt> [out]" >&2; exit 2; }
+        [ "$#" -ge 1 ] || { echo "usage: ./dit build [--debug] [--lib|--plugin] <file.dt|file.dts> [out]" >&2; exit 2; }
         src="$1"
         out="${2:-}"
+        case "$src" in
+            *.dts)
+                mkdir -p "$ROOT/build"
+                python3 -B "$ROOT/tools/dit-sugar.py" "$src" > "$ROOT/build/desugared.dt"
+                src="$ROOT/build/desugared.dt"
+                ;;
+        esac
         if [ -n "${DIT_TARGET:-}" ]; then
             [ -n "$out" ] || out="$ROOT/build/$(basename "${src%.dt}")_${DIT_TARGET}.o"
             DIT="$BIN" sh "$ROOT/tools/dit-cross.sh" "$DIT_TARGET" "$src" "$out"
@@ -234,7 +241,20 @@ EOF
         python3 -B "$ROOT/tools/dit-context.py" "$@"
         ;;
     tokens)
-        python3 -B "$ROOT/tools/dit-tokens.py" "$@"
+        if [ "${1:-}" = "--native" ]; then
+            shift
+            if [ ! -x "$ROOT/build/dit-tokens" ]; then
+                ensure_bin
+                "$ROOT/dit" build "$ROOT/tools/dit-tokens.dt" "$ROOT/build/dit-tokens" >/dev/null
+            fi
+            if [ "$#" -ge 1 ]; then
+                "$ROOT/build/dit-tokens" < "$1"
+            else
+                "$ROOT/build/dit-tokens"
+            fi
+        else
+            python3 -B "$ROOT/tools/dit-tokens.py" "$@"
+        fi
         ;;
     bench-diff)
         python3 -B "$ROOT/tools/dit-bench-diff.py" "$@"
@@ -294,10 +314,36 @@ EOF
         python3 -B "$ROOT/tools/dit-mono.py" "$@"
         ;;
     fmt)
-        python3 -B "$ROOT/tools/dit-fmt.py" "$@"
+        if [ "${1:-}" = "--native" ]; then
+            shift
+            if [ ! -x "$ROOT/build/dit-fmt" ]; then
+                ensure_bin
+                "$ROOT/dit" build "$ROOT/tools/dit-fmt.dt" "$ROOT/build/dit-fmt" >/dev/null
+            fi
+            if [ "$#" -ge 1 ]; then
+                "$ROOT/build/dit-fmt" < "$1"
+            else
+                "$ROOT/build/dit-fmt"
+            fi
+        else
+            python3 -B "$ROOT/tools/dit-fmt.py" "$@"
+        fi
         ;;
     doc)
-        python3 -B "$ROOT/tools/dit-doc.py" "$@"
+        if [ "${1:-}" = "--native" ]; then
+            shift
+            if [ ! -x "$ROOT/build/dit-doc" ]; then
+                ensure_bin
+                "$ROOT/dit" build "$ROOT/tools/dit-doc.dt" "$ROOT/build/dit-doc" >/dev/null
+            fi
+            if [ "$#" -ge 1 ]; then
+                "$ROOT/build/dit-doc" < "$1"
+            else
+                "$ROOT/build/dit-doc"
+            fi
+        else
+            python3 -B "$ROOT/tools/dit-doc.py" "$@"
+        fi
         ;;
     embedded)
         sh "$ROOT/tools/dit-embedded.sh" "$@"

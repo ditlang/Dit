@@ -1,0 +1,31 @@
+# tools/dit-doc.dt — Self-hosted Dit API doc generator (zero Python, zero C)
+# Reads .dt from stdin via q, emits Markdown summary to stdout via P/w.
+# State heap struct h (2 i32 slots): [state, spaces]
+# States: 0=bol, 1=comment_lead, 2=in_comment, 3=saw_f, 4=in_sig, 5=skip
+
+# f1 is_digit(ch): 1 if '0'..'9', else 0
+f1 i>i ~ < 0 #48 #0 ~ > 0 #57 #0 #1
+
+# f2 is_ws(ch): 1 if space or tab, else 0
+f2 i>i ~ = 0 #32 #1 ~ = 0 #9 #1 #0
+
+# f3 on_newline(h): finish active comment/sig line and reset state
+f3 i>v@i S L1 ] 0 S ~ = 1 #2 w #10 ~ = 1 #4 w #10 P"" S [ 0 #0 [ + 0 #1 #0
+
+# f4 on_bol(h, ch): skip leading whitespace, enter comment or saw_f state
+f4 ii>v@i ~ = c2 1 #1 P"" ~ = 1 #35 [ 0 #1 ~ = 1 #102 [ 0 #3 [ 0 #5
+
+# f5 on_comment_lead(h, ch): skip whitespace after '#', then emit comment text
+f5 ii>v@i ~ = c2 1 #1 P"" S [ 0 #2 w 1
+
+# f6 on_saw_f(h, ch): start "- f<d>" if digit after 'f', else skip line
+f6 ii>v@i ~ = c1 1 #1 S P"- f" S w 1 S [ 0 #4 [ + 0 #1 #0 [ 0 #5
+
+# f7 on_in_sig(h, ch): emit function id and signature up to second space
+f7 ii>v@i ~ = c2 1 #1 S L2 + ] + 0 #1 #1 S [ + 0 #1 2 ~ = 2 #1 w #32 S w #10 [ 0 #5 w 1
+
+# f8 step(h, ch): dispatch one input byte
+f8 ii>v@i ~ = 1 #13 P"" ~ = 1 #10 c3 0 S L2 ] 0 ~ = 2 #0 c4 0 1 ~ = 2 #1 c5 0 1 ~ = 2 #2 w 1 ~ = 2 #3 c6 0 1 ~ = 2 #4 c7 0 1 P""
+
+# f0 main(): allocate state, stream stdin -> stdout, flush final newline
+f0 >v@i S L0 H#2 S [ 0 #0 S [ + 0 #1 #0 S L1 q S W ! 1 #-1 S c8 0 1 L1 q S L2 ] 0 ~ = 2 #2 w #10 ~ = 2 #4 w #10 P""

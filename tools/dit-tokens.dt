@@ -1,0 +1,27 @@
+# tools/dit-tokens.dt — Self-hosted Dit byte & token counter (zero Python, zero C)
+# Reads .dt from stdin via q, prints bytes, code_bytes, lines, functions, est_tokens.
+# State heap struct h (8 i32 slots):
+#   0: total_bytes   1: code_bytes   2: lines          3: fns
+#   4: line_state    5: saw_f        6: pending_ws     7: line_has_any
+# line_state: 0 = leading ws / BOL, 1 = comment line, 2 = code line
+
+# f1 inc(h, idx): increment h[idx] by 1
+f1 ii>i S L2 + 0 1 S [ 2 + ] 2 #1 #0
+
+# f2 on_nl(h): count line and reset per-line state
+f2 i>i S c1 0 #2 S [ + 0 #4 #0 S [ + 0 #5 #0 S [ + 0 #6 #0 S [ + 0 #7 #0 #0
+
+# f3 on_bol(h, ch): handle byte at start of line (after optional leading ws)
+f3 ii>i ~ = 1 #32 #0 ~ = 1 #9 #0 ~ = 1 #35 S [ + 0 #4 #1 #0 S [ + 0 #4 #2 S c1 0 #1 S [ + 0 #6 #0 ~ = 1 #102 S [ + 0 #5 #1 #0 S [ + 0 #5 #0 #0
+
+# f4 on_code(h, ch): handle byte inside a non-comment code line
+f4 ii>i S ~ = ] + 0 #5 #1 S [ + 0 #5 #0 ~ > 1 #47 ~ < 1 #58 c1 0 #3 #0 #0 #0 ~ = 1 #32 c1 0 #6 ~ = 1 #9 c1 0 #6 S L2 ] + 0 #1 S [ + 0 #1 + 2 + ] + 0 #6 #1 S [ + 0 #6 #0 #0
+
+# f5 step(h, ch): dispatch one input byte
+f5 ii>i S c1 0 #0 ~ = 1 #10 c2 0 ~ = 1 #13 #0 S [ + 0 #7 #1 S L2 ] + 0 #4 ~ = 2 #1 #0 ~ = 2 #0 c3 0 1 c4 0 1
+
+# f6 report(h): finalize last line if non-empty and print counters
+f6 i>v@i S ~ = ] + 0 #7 #1 c1 0 #2 #0 S P"bytes: " S p ] 0 S P"code_bytes: " S p ] + 0 #1 S P"lines: " S p ] + 0 #2 S P"functions: " S p ] + 0 #3 S P"est_tokens: " p / + ] + 0 #1 #3 #4
+
+# f0 main(): allocate state, stream stdin, report
+f0 >v@i S L0 H#8 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 S [ + 0 #3 #0 S [ + 0 #4 #0 S [ + 0 #5 #0 S [ + 0 #6 #0 S [ + 0 #7 #0 S L1 q S W ! 1 #-1 S c5 0 1 L1 q c6 0
