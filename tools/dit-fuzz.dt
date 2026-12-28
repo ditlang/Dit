@@ -1,0 +1,35 @@
+# tools/dit-fuzz.dt — Self-hosted pure-Dit edge-case fuzzer (zero Python, zero C)
+# Runs 200 xorshift32 + classic edge-case inputs against safe_div and clamp_alloc.
+
+# f1 int_min(): returns -2147483648
+f1 >i - #-2147483647 #1
+
+# f2 lshr1(x): unsigned logical right shift by 1
+f2 i>i ~ < 0 #0 + / - 0 c1 #2 #1073741824 / 0 #2
+
+# f3 lshr17(x): unsigned logical right shift by 17
+f3 i>i ~ < 0 #0 + / - 0 c1 #131072 #16384 / 0 #131072
+
+# f4 bxor(a, b): exact 32-bit bitwise XOR using wrapping arithmetic
+f4 ii>i S L2 #0 S L3 #1 S L4 #0 S W < 4 #32 S L5 c2 0 S L6 c2 1 S L2 ~ ! - 0 * 5 #2 - 1 * 6 #2 + 2 3 2 S L0 5 S L1 6 S L3 * 3 #2 L4 + 4 #1 2
+
+# f5 xorshift32(s): advance xorshift32 PRNG state
+f5 i>i S L0 ~ = 0 #0 #42 0 S L0 c4 0 * 0 #8192 S L0 c4 0 c3 0 S L0 c4 0 * 0 #32 0
+
+# f6 edge_val(idx): classic 32-bit edge-case table
+f6 i>i ~ = 0 #0 #0 ~ = 0 #1 #1 ~ = 0 #2 #-1 ~ = 0 #3 #2 ~ = 0 #4 #-2 ~ = 0 #5 #100 ~ = 0 #6 #-100 ~ = 0 #7 #2147483647 c1
+
+# f7 safe_div(a, b): guard b == 0 and INT_MIN / -1
+f7 ii>i ~ = 1 #0 #0 ~ = 0 c1 ~ = 1 #-1 #0 / 0 1 / 0 1
+
+# f8 clamp_alloc(rows, cols): clamp product into 1..1048576 without overflow
+f8 ii>i S L2 ~ < 0 #1 #1 ~ > 0 #1048576 #1048576 0 S L3 ~ < 1 #1 #1 ~ > 1 #1048576 #1048576 1 S L4 / #1048576 2 S L3 ~ > 3 4 4 3 * 2 3
+
+# f9 print_uint(n): print non-negative decimal integer without trailing newline
+f9 i>v@i ~ < 0 #10 w + #48 0 S c9 / 0 #10 w + #48 - 0 * / 0 #10 #10
+
+# f10 check_one(a, b): run safe_div and clamp_alloc invariants (0 = ok, 1 = trap)
+f10 ii>i S L2 c7 0 1 S L3 c7 1 0 S L4 c8 0 1 ~ < 4 #1 #1 ~ > 4 #1048576 #1 #0
+
+# f0 main(): fuzz 200 inputs (edge cases + xorshift32), print exact counts
+f0 >v@i S L0 #42 S L1 #0 S L2 #0 S L5 #200 S W < 1 5 S ~ < 1 #9 S L3 c6 1 L4 c6 ~ = + 1 #1 #9 #0 + 1 #1 ~ = 1 #9 S L3 c1 L4 #-1 S L0 c5 0 S L3 0 S L0 c5 0 L4 0 S L2 + 2 c10 3 4 L1 + 1 #1 S P"fuzz: " S c9 5 S P" inputs, " S c9 2 S P" traps" w #10
