@@ -1,0 +1,14 @@
+# apps/http-client/client_pure.dt — Pure-Dit HTTP client via direct libcurl FFI (ZERO C wrapper)
+# Build: ./ditc < apps/http-client/client_pure.dt > /tmp/client_pure.ll
+#        clang -O3 -Wno-override-module -x ir /tmp/client_pure.ll -lcurl -o /tmp/client_pure
+#        strip /tmp/client_pure && /tmp/client_pure
+
+X curl_global_init
+X curl_easy_init
+X curl_easy_setopt
+X curl_easy_perform
+X curl_easy_cleanup
+X curl_global_cleanup
+
+# CURLOPT_URL = 10002, CURLOPT_FOLLOWLOCATION = 52, CURLOPT_TIMEOUT = 13
+f0 >v@in S C# #0 #0 #3 S L0 C@ "curl_global_init" #-1 S L1 C@ "curl_easy_init" #0 S C# #0 #1 #0 S C# #1 #0 #10002 S C! #2 "http://127.0.0.1:8083/health" S L2 C@ "curl_easy_setopt" #-1 S C# #0 #1 #0 S C# #1 #0 #52 S C# #2 #0 #1 S L2 C@ "curl_easy_setopt" #-1 S C# #0 #1 #0 S C# #1 #0 #13 S C# #2 #0 #5 S L2 C@ "curl_easy_setopt" #-1 S C# #0 #1 #0 S L3 C@ "curl_easy_perform" #-1 S C# #0 #1 #0 S L4 C@ "curl_easy_cleanup" #-1 S L5 C@ "curl_global_cleanup" #-1 p 3

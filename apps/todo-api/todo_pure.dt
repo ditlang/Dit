@@ -1,0 +1,18 @@
+# apps/todo-api/todo_pure.dt — Pure-Dit HTTP/1.1 + SQLite Todo API (ZERO C wrapper)
+# Requires ditc.ll with POSIX TCP/Q + direct X/C FFI (commit 81db1bb+).
+# Build: ./ditc < apps/todo-api/todo_pure.dt > /tmp/todo_pure.ll
+#        clang -O3 -Wno-override-module -x ir /tmp/todo_pure.ll -lsqlite3 -o /tmp/todo_pure
+#        strip /tmp/todo_pure && /tmp/todo_pure
+
+X sqlite3_open
+X sqlite3_exec
+X sqlite3_close
+
+# f0: HTTP/1.1 server on 127.0.0.1:8083 backed by todos.db via direct libsqlite3 FFI
+# Routes:
+#   GET    /health -> 200 {"status":"ok","engine":"pure-dit+sqlite"}
+#   POST   /todos  -> 201 INSERT row, {"ok":true,"action":"create"}
+#   GET    /todos  -> 200 {"ok":true,"action":"list"}
+#   DELETE /todos  -> 200 DELETE rows, {"ok":true,"action":"clear"}
+#   *              -> 404 {"error":"not_found"}
+f0 >v@fn S C! #0 "todos.db" S C# #1 #2 #0 S L7 C@ "sqlite3_open" #-1 S C# #0 #1 #0 S C! #1 "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; CREATE TABLE IF NOT EXISTS todos(id INTEGER PRIMARY KEY, title TEXT NOT NULL, done INT NOT NULL DEFAULT 0);" S C# #2 #3 #0 S C# #3 #3 #0 S C# #4 #3 #0 S L7 C@ "sqlite3_exec" #-1 S L0 B#8083 S L1 H#512 S W > 0 #-1 S L5 Y 0 S L6 r 5 1 #512 S W > 6 #0 S L7 ~ > 6 #5 ~ = ] + 1 #0 #71 ~ = ] + 1 #5 #104 Q 5 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nContent-Length: 43\r\n\r\n{\"status\":\"ok\",\"engine\":\"pure-dit+sqlite\"}\n" ~ = ] + 1 #5 #116 Q 5 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nContent-Length: 28\r\n\r\n{\"ok\":true,\"action\":\"list\"}\n" Q 5 "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nContent-Length: 22\r\n\r\n{\"error\":\"not_found\"}\n" ~ = ] + 1 #0 #80 S C# #0 #1 #0 S C! #1 "INSERT INTO todos(title, done) VALUES('Pure Dit Todo', 0);" S C# #2 #3 #0 S C# #3 #3 #0 S C# #4 #3 #0 S L4 C@ "sqlite3_exec" #-1 Q 5 "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nContent-Length: 30\r\n\r\n{\"ok\":true,\"action\":\"create\"}\n" ~ = ] + 1 #0 #68 S C# #0 #1 #0 S C! #1 "DELETE FROM todos;" S C# #2 #3 #0 S C# #3 #3 #0 S C# #4 #3 #0 S L4 C@ "sqlite3_exec" #-1 Q 5 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nContent-Length: 29\r\n\r\n{\"ok\":true,\"action\":\"clear\"}\n" Q 5 "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nContent-Length: 22\r\n\r\n{\"error\":\"not_found\"}\n" Q 5 "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nContent-Length: 22\r\n\r\n{\"error\":\"not_found\"}\n" L6 r 5 1 #512 L7 x 5 S C# #0 #1 #0 C@ "sqlite3_close" #-1
