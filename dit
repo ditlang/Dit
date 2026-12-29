@@ -36,7 +36,9 @@ Workflow:
   ./dit build [--debug] [--lib|--plugin] <f.dt>  Compile binary, .o, or .dylib/.so
   ./dit check [--json] <file.dt>       Type & effect check
   ./dit check-fix <file.dt>            JSON check with AI-agent suggested_fix hints
-  ./dit sandbox <file.dt> [--allow=..] Capability effect sandbox (--allow / --deny)
+  ./dit sandbox <file.dt> [--allow=..] Capability effect sandbox (--allow / --deny / --axioms)
+  ./dit axioms <file.dt> [--strict]    Audit trusted FFI/effects & @total/@req/@ens contracts
+  ./dit contracts <file.dt> [--json]   Compact spec-only contract summary for review/AI
   ./dit replay record|verify <dt> <j>  Deterministic output snapshot & replay test
   ./dit context <file.dt> [--budget N] Token-budgeted context pack for AI agents
   ./dit tokens <file.dt> [--json]      Byte & estimated token cost analyzer
@@ -314,6 +316,12 @@ EOF
         ;;
     sandbox)
         python3 -B "$ROOT/tools/dit-sandbox.py" "$@"
+        ;;
+    axioms)
+        python3 -B "$ROOT/tools/dit-axioms.py" "$@"
+        ;;
+    contracts)
+        python3 -B "$ROOT/tools/dit-axioms.py" --contracts "$@"
         ;;
     check-fix)
         ensure_bin

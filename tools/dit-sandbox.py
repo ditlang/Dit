@@ -62,6 +62,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("file")
     ap.add_argument("--allow", default=None, help="Allowed effects, e.g. i,t (empty for pure)")
     ap.add_argument("--deny", default=None, help="Denied effects, e.g. n,f,m")
+    ap.add_argument("--axioms", action="store_true", help="Include trusted FFI/C-host and @total/@req/@ens summary")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
@@ -83,6 +84,16 @@ def main(argv: list[str]) -> int:
             if s["effect"] in denied:
                 violations.append({**s, "reason": f"effect @{s['effect']} blocked by --deny={''.join(sorted(denied))}"})
 
+    axioms_report = None
+    if args.axioms:
+        import importlib.util
+        ax_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dit-axioms.py")
+        spec = importlib.util.spec_from_file_location("dit_axioms", ax_path)
+        if spec and spec.loader:
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            axioms_report = mod.audit(args.file)
+
     ok = len(violations) == 0
     result = {
         "ok": ok,
@@ -90,10 +101,23 @@ def main(argv: list[str]) -> int:
         "effects": sorted(used),
         "violations": violations,
     }
+    if axioms_report is not None:
+        result["axioms"] = {
+            "c_hosts": axioms_report["c_hosts"],
+            "ffi_declared": axioms_report["ffi_declared"],
+            "trusted_base": axioms_report["trusted_base"],
+            "contract_violations": axioms_report["violations"],
+        }
     if args.json:
         print(json.dumps(result))
     elif ok:
         print(f"sandbox ok: {args.file} (effects={','.join(sorted(used)) or 'pure'})")
+        if axioms_report is not None:
+            for h in axioms_report["c_hosts"]:
+                libs = f", libs=[{', '.join(h['external_libs'])}]" if h["external_libs"] else ""
+                print(f"  axiom c-host: {h['file']} (calls {', '.join(h['calls_dit_fns'])}{libs})")
+            for f in axioms_report["ffi_declared"]:
+                print(f"  axiom @ffi: {f['symbol']}")
     else:
         for v in violations:
             sys.stderr.write(f"sandbox deny [{v['file']} f{v['fn']}:L{v['line']}]: {v['reason']}\n")
