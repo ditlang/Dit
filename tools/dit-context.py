@@ -51,6 +51,29 @@ def pack_context(path: str, budget: int) -> str:
         f"# Dit Context: {path}",
         "## Functions\n" + ("\n".join(fn_lines) or "(none)"),
     ]
+    # Include Rattle-inspired contracts & trusted FFI axioms if dit-axioms.py is present
+    try:
+        import importlib.util
+        ax_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dit-axioms.py")
+        if os.path.exists(ax_path):
+            spec = importlib.util.spec_from_file_location("dit_axioms", ax_path)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                rep = mod.audit(path)
+                ct_lines = [mod.format_report(rep, contracts_only=True)]
+                if rep["ffi_declared"]:
+                    syms = ", ".join(
+                        f"{x['symbol']}:{x['sig']}" if x.get("sig") else x["symbol"]
+                        for x in rep["ffi_declared"]
+                    )
+                    ct_lines.append(f"  @ffi: {syms}")
+                if rep["warnings"]:
+                    for w in rep["warnings"]:
+                        ct_lines.append(f"  WARN [{w['file']}:L{w['line']}] {w['message']}")
+                sections.append("## Contracts & Axioms\n" + "\n".join(ct_lines))
+    except Exception:
+        pass
     if imports:
         sections.append("## Imports\n" + "\n".join(imports))
     if dep_sigs:

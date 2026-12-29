@@ -81,6 +81,39 @@ def has_direct_recursion(body: str, fid: int) -> bool:
     return bool(re.search(rf"(?:^|\s)c{fid}(?:\s|$)", code))
 
 
+def extract_callees(body: str) -> set[int]:
+    code = strip_strings(body)
+    return {int(m.group(1)) for m in re.finditer(r"(?:^|\s)c(\d+)(?:\s|$)", code)}
+
+
+def has_cycle_from(start: int, graph: dict[int, set[int]]) -> list[int] | None:
+    """Return a cycle path starting/ending at `start` if `start` can reach itself."""
+    stack: list[tuple[int, list[int]]] = [(n, [start, n]) for n in sorted(graph.get(start, ()))]
+    visited: set[int] = set()
+    while stack:
+        cur, path = stack.pop()
+        if cur == start:
+            return path
+        if cur in visited:
+            continue
+        visited.add(cur)
+        for nxt in sorted(graph.get(cur, ())):
+            stack.append((nxt, path + [nxt]))
+    return None
+
+
+def has_loop_alloc_leak(body: str) -> bool:
+    """Heuristic: returns True if H/D allocation appears inside a W loop without arena scope `k`."""
+    code = strip_strings(body)
+    wm = re.search(r"(?:^|\s)W(?:\s|$|[<>=!])", code)
+    if not wm:
+        return False
+    after_w = code[wm.end():]
+    has_alloc = bool(re.search(r"(?:^|\s)[HD](?:\s|#|$)", after_w))
+    has_scope = bool(re.search(r"(?:^|\s)k(?:\s|$)", after_w))
+    return has_alloc and not has_scope
+
+
 def scan_sibling_c_hosts(dt_path: str) -> list[dict[str, Any]]:
     directory = os.path.dirname(os.path.realpath(dt_path))
     hosts: list[dict[str, Any]] = []
@@ -164,7 +197,10 @@ def parse_file(path: str, seen: set[str] | None = None) -> dict[str, Any]:
             if line.startswith("X "):
                 parts = line.split()
                 if len(parts) >= 2:
-                    ffi.append({"file": os.path.basename(real), "symbol": parts[1], "line": lineno})
+                    entry: dict[str, Any] = {"file": os.path.basename(real), "symbol": parts[1], "line": lineno}
+                    if len(parts) >= 3:
+                        entry["sig"] = parts[2]
+                    ffi.append(entry)
                 continue
 
             tm = TEST_RE.match(line)
@@ -197,6 +233,8 @@ def parse_file(path: str, seen: set[str] | None = None) -> dict[str, Any]:
                     "ens": pending_ens,
                     "has_loop": has_while_loop(body),
                     "has_self_rec": has_direct_recursion(body, fid),
+                    "callees": sorted(extract_callees(body)),
+                    "has_loop_alloc_leak": has_loop_alloc_leak(body),
                 })
                 pending_total = False
                 pending_reqs = []
@@ -220,13 +258,25 @@ def _parse_int(tok: str) -> int | None:
         return None
 
 
-def verify_contracts(data: dict[str, Any]) -> list[dict[str, Any]]:
+def verify_contracts(data: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     violations: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
     tests_by_fn: dict[int, list[dict[str, Any]]] = {}
     for t in data["tests"]:
         tests_by_fn.setdefault(t["fn"], []).append(t)
 
+    call_graph: dict[int, set[int]] = {
+        fn["id"]: set(fn.get("callees", ()))
+        for fn in data["functions"]
+    }
+
     for fn in data["functions"]:
+        if fn.get("has_loop_alloc_leak"):
+            warnings.append({
+                "file": fn["file"], "fn": fn["id"], "line": fn["line"], "kind": "loop_alloc_leak",
+                "message": f"f{fn['id']} allocates (H/D) inside W loop without arena scope `k` (risk on 24/7 MCU)",
+            })
+
         # @total checks
         if fn["declared_total"]:
             if fn["effects"]:
@@ -244,6 +294,14 @@ def verify_contracts(data: dict[str, Any]) -> list[dict[str, Any]]:
                     "file": fn["file"], "fn": fn["id"], "line": fn["line"], "kind": "total_recursion",
                     "message": f"f{fn['id']} marked @total but contains direct self-recursion c{fn['id']}",
                 })
+            else:
+                cycle = has_cycle_from(fn["id"], call_graph)
+                if cycle is not None:
+                    chain = " -> ".join(f"f{cid}" for cid in cycle)
+                    violations.append({
+                        "file": fn["file"], "fn": fn["id"], "line": fn["line"], "kind": "total_indirect_recursion",
+                        "message": f"f{fn['id']} marked @total but participates in recursive cycle: {chain}",
+                    })
 
         # Check @req / @ens against inline t<id> tests when available
         arity = len(fn["params"])
@@ -274,13 +332,13 @@ def verify_contracts(data: dict[str, Any]) -> list[dict[str, Any]]:
                             "file": t["file"], "fn": fn["id"], "line": t["line"], "kind": "ens_violated",
                             "message": f"t{t['id']} expects {expected}, violates @ens {e['op']} {e['val']}",
                         })
-    return violations
+    return violations, warnings
 
 
 def audit(path: str) -> dict[str, Any]:
     data = parse_file(path)
     c_hosts = scan_sibling_c_hosts(path)
-    violations = verify_contracts(data)
+    violations, warnings = verify_contracts(data)
     tcb = ["dit compiler (src/dit.s or compiler/ditc.ll)", "OS/CPU hardware"]
     if c_hosts or data["ffi"]:
         tcb.append("C/FFI host code (outside Dit bounds & effect checks)")
@@ -294,6 +352,7 @@ def audit(path: str) -> dict[str, Any]:
         "trusted_base": tcb,
         "functions": data["functions"],
         "violations": violations,
+        "warnings": warnings,
     }
 
 
@@ -324,7 +383,10 @@ def format_report(report: dict[str, Any], contracts_only: bool = False) -> str:
     lines.append(f"  effects   : {eff_str}")
     lines.append(f"  functions : {len(report['functions'])} ({sum(1 for f in report['functions'] if f['declared_total'])} @total)")
     if report["ffi_declared"]:
-        syms = ", ".join(x["symbol"] for x in report["ffi_declared"])
+        syms = ", ".join(
+            f"{x['symbol']}:{x['sig']}" if x.get("sig") else x["symbol"]
+            for x in report["ffi_declared"]
+        )
         lines.append(f"  @ffi      : {syms}")
     if report["c_hosts"]:
         for h in report["c_hosts"]:
@@ -332,6 +394,10 @@ def format_report(report: dict[str, Any], contracts_only: bool = False) -> str:
             lines.append(f"  c-host    : {h['file']} (calls {', '.join(h['calls_dit_fns'])}{libs})")
     if not report["ffi_declared"] and not report["c_hosts"]:
         lines.append("  c-host    : none (self-contained Dit)")
+    if report.get("warnings"):
+        lines.append("  warnings:")
+        for w in report["warnings"]:
+            lines.append(f"    WARN [{w['file']}:L{w['line']}] {w['message']}")
     if report["violations"]:
         lines.append("  violations:")
         for v in report["violations"]:
