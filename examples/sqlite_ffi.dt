@@ -1,0 +1,6 @@
+X sqlite3_open
+X sqlite3_exec
+X sqlite3_changes
+X sqlite3_close
+
+f0 >v@if S C! #0 "/tmp/dit_pure_ffi.db" S C# #1 #2 #0 S L0 C@ "sqlite3_open" #-1 S p 0 S C# #0 #1 #0 S C! #1 "DROP TABLE IF EXISTS todos; CREATE TABLE todos(id INTEGER PRIMARY KEY, title TEXT, done INT);" S C# #2 #3 #0 S C# #3 #3 #0 S C# #4 #3 #0 S L1 C@ "sqlite3_exec" #-1 S p 1 S C! #1 "INSERT INTO todos(title, done) VALUES('Pure Dit', 0), ('Zero C', 1);" S L2 C@ "sqlite3_exec" #-1 S p 2 S C# #0 #1 #0 S L3 C@ "sqlite3_changes" #-1 S p 3 S C# #0 #1 #0 S L4 C@ "sqlite3_close" #-1 p 4

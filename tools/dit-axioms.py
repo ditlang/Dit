@@ -161,6 +161,12 @@ def parse_file(path: str, seen: set[str] | None = None) -> dict[str, Any]:
                 pending_ens = []
                 continue
 
+            if line.startswith("X "):
+                parts = line.split()
+                if len(parts) >= 2:
+                    ffi.append({"file": os.path.basename(real), "symbol": parts[1], "line": lineno})
+                continue
+
             tm = TEST_RE.match(line)
             if tm:
                 tid = int(tm.group(1))
