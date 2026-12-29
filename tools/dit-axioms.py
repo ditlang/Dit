@@ -220,6 +220,7 @@ def parse_file(path: str, seen: set[str] | None = None) -> dict[str, Any]:
                 body = fnm.group(5)
                 for ch in effs:
                     effects.add(ch)
+                ffi_calls = [m.group(1) for m in re.finditer(r'C@\s*"([^"]+)"', body)]
                 functions.append({
                     "file": os.path.basename(real),
                     "id": fid,
@@ -235,6 +236,7 @@ def parse_file(path: str, seen: set[str] | None = None) -> dict[str, Any]:
                     "has_self_rec": has_direct_recursion(body, fid),
                     "callees": sorted(extract_callees(body)),
                     "has_loop_alloc_leak": has_loop_alloc_leak(body),
+                    "ffi_calls": ffi_calls,
                 })
                 pending_total = False
                 pending_reqs = []
@@ -265,12 +267,28 @@ def verify_contracts(data: dict[str, Any]) -> tuple[list[dict[str, Any]], list[d
     for t in data["tests"]:
         tests_by_fn.setdefault(t["fn"], []).append(t)
 
+    declared_ffi = {x["symbol"] for x in data["ffi"]}
+    sig_re = re.compile(r"^[ishHn]*>[ihv]$")
+    for x in data["ffi"]:
+        sig = x.get("sig")
+        if sig is not None and not sig_re.match(sig):
+            violations.append({
+                "file": x["file"], "fn": -1, "line": x["line"], "kind": "ffi_bad_sig",
+                "message": f"X {x['symbol']} has invalid FFI signature '{sig}' (expected [ishHn]*>[ihv])",
+            })
+
     call_graph: dict[int, set[int]] = {
         fn["id"]: set(fn.get("callees", ()))
         for fn in data["functions"]
     }
 
     for fn in data["functions"]:
+        for sym in fn.get("ffi_calls", ()):
+            if sym not in declared_ffi:
+                violations.append({
+                    "file": fn["file"], "fn": fn["id"], "line": fn["line"], "kind": "ffi_undeclared",
+                    "message": f"f{fn['id']} calls C@ \"{sym}\" without matching `X {sym}` declaration",
+                })
         if fn.get("has_loop_alloc_leak"):
             warnings.append({
                 "file": fn["file"], "fn": fn["id"], "line": fn["line"], "kind": "loop_alloc_leak",
