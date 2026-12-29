@@ -193,6 +193,43 @@ Measured on **Apple Silicon (macOS ARM64)** using [`tools/dit-bench.py`](tools/d
 | Go `net/http` + SQLite | 7,889.5 KB | 4,159 req/s | 0.179 / 0.918 ms | 5,708 req/s | 14,656 KB | ★★★☆☆ |
 | Python `http.server` + `sqlite3` | *script* | 4,111 req/s | 0.232 / 0.608 ms | 4,224 req/s | 22,368 KB | ★★☆☆☆ |
 
+### Linux x86-64 — Dit (`001d4e0`) vs Blood (`v0.0.26 --release`)
+
+Measured on the same **Linux x86-64** host (`clang 18.1.3`), with true peak RSS captured via `wait4` (`ru_maxrss`) for CLI workloads and `/proc/<pid>/status` for HTTP servers. All outputs verified identical.
+
+#### CPU & Dynamic `Vec` (9 runs, stripped binaries)
+
+| Workload | Dit Binary | Blood Binary | Dit (med / best) | Blood (med / best) | Dit Peak RSS | Blood Peak RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| A — Recursion `sum_to(10k,0)×5k` | **14.1 KB** | 206.3 KB | **2.34 / 2.17 ms** | 34.53 / 33.23 ms | **384 KB** | 564 KB |
+| B — Tight loop `sum(1..10k)×500` | **14.1 KB** | 206.3 KB | **2.15 / 2.09 ms** | 5.45 / 5.30 ms | **384 KB** | 564 KB |
+| C — `Vec(1000)` push+sum × 200 | **14.2 KB** | 214.3 KB | 2.59 / 2.48 ms | **2.51 / 2.44 ms** | **384 KB** | 712 KB |
+| C×10 — `Vec(1000)` push+sum × 2,000 | **15.9 KB** | 214.3 KB | 7.00 / 6.47 ms | **5.51 / 4.68 ms** | **384 KB** | 768 KB |
+| D — `Vec(16 → 200k i32)` | **14.2 KB** | 214.3 KB | 3.52 / 3.22 ms | **3.46 / 2.94 ms** | **1,152 KB** | 1,480 KB |
+
+#### Todo API (file-backed SQLite, 200 keep-alive reqs per op)
+
+| Metric | Dit `apps/todo-api` | Blood `todobackend` | Notes |
+|---|---:|---:|---|
+| Binary (stripped) | **22.4 KB** | 5.84 MiB | Dit links dynamic `libsqlite3.so.0` (1.5 MB shared); Blood embeds `bsqlite` + TodoMVC/HTMX UI |
+| DB dir after 200 `POST` | **0.84 MiB** | 1.64 MiB | No `AUTOINCREMENT` / `sqlite_sequence` overhead in Dit |
+| DB dir after 200 `DELETE` | **2.42 MiB** | 3.25 MiB | Includes WAL/journal files |
+| Idle `VmRSS` / `RssAnon` | **1,972 / 320 KB** | 6,744 / 592 KB | Both keep very low private heap (`RssAnon`) |
+| Peak `VmHWM` | **2,000 KB** | 6,936 KB | After full CRUD cycle |
+| `POST /todos` (×200) | **57.6 ms (3,471 req/s)** | 72.7 ms (2,750 req/s) | — |
+| `GET /todos` (×200) | **49.5 ms (4,041 req/s)** | 112.6 ms (1,776 req/s) | Payload: Dit 7.9 KB vs Blood 22.8 KB |
+| `toggle` / `PATCH` (×200) | **46.8 ms (4,274 req/s)** | 65.4 ms (3,060 req/s) | — |
+| `DELETE` (×200) | **43.0 ms (4,656 req/s)** | 46.8 ms (4,276 req/s) | — |
+
+#### Toolchain & Disk Footprint
+
+| Item | Dit | Blood (`v0.0.26`) |
+|---|---:|---:|
+| Repository size | **5.2 MB** | 316 MB (shallow clone) |
+| Compiler binary | **176 KB** (`ditc`) | 50.6 MB (`blood`, 261 MB extracted toolchain) |
+| Build cache (`todobackend` + bench) | **~0 KB** | 585 MB (`BLOOD_CACHE_DIR`) |
+| Cold compile peak RAM (`todobackend`) | minimal (`ditc` + `clang`) | 2.35 GiB (106.3 s) |
+
 ## Project Layout
 
 - `src/dit.s` — pure macOS ARM64 stage-0 compiler (`f0..f255`, 32 local slots `0..7` + `$08..$31`, `J`/`U`/`o`/`m`/`k`/`K`/`Q`/`F`)
