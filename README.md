@@ -4,7 +4,9 @@
 
 # Dit
 
-**A tiny, fast systems programming language for low-memory apps and AI-assisted coding — targeting x86_64, ARM64, RISC-V, ARM Thumb, and WebAssembly.**
+**Minimal binaries. Fast execution. Built for humans and AI agents.**
+
+Dit is a self-hosted, LLVM-powered systems programming language designed for low-memory servers, edge/IoT devices, and AI-assisted development — targeting **x86_64, ARM64, RISC-V, ARM Thumb, and WebAssembly** from one compact toolchain.
 
 [Docs & Playground](https://ditlang.github.io/) · [Quickstart](#quickstart) · [CLI](#cli) · [AI Tools](#ai-agent-tools) · [Benchmarks](#benchmarks) · [Docs Index](#documentation)
 
