@@ -634,7 +634,7 @@ entry:
   %s29 = alloca i32
   %s30 = alloca i32
   %s31 = alloca i32
-  %t0 = add i32 0, 256
+  %t0 = add i32 0, 4096
   %t1 = call i32 @dit_alloc(i32 %t0)
   store i32 %t1, ptr %s3
   %t2 = add i32 0, 0
@@ -644,7 +644,7 @@ entry:
   br label %Lwc_5
 Lwc_5:
   %t6 = load i32, ptr %s4
-  %t7 = add i32 0, 256
+  %t7 = add i32 0, 4096
   %t8 = icmp slt i32 %t6, %t7
   %t9 = zext i1 %t8 to i32
   %t10 = icmp ne i32 %t9, 0
@@ -663,7 +663,7 @@ Lwb_5:
   br label %Lwc_5
 Lwe_5:
   %t19 = add i32 0, 0
-  %t20 = add i32 0, 65536
+  %t20 = add i32 0, 262144
   %t21 = load i32, ptr @dit_hp, !tbaa !1
   %t22 = add i32 %t21, %t20
   %t23 = add i32 %t22, 3
@@ -1141,7 +1141,7 @@ Lend_355:
   br i1 %t372, label %Lthen_372, label %Lelse_372
 Lthen_372:
   %t373 = load i32, ptr %s3
-  %t374 = add i32 0, 256
+  %t374 = add i32 0, 4096
   %t375 = icmp slt i32 %t373, %t374
   %t376 = zext i1 %t375 to i32
   %t377 = icmp ne i32 %t376, 0
@@ -27279,7 +27279,7 @@ Lwb_3509:
 Lwe_3509:
   %t3595 = add i32 0, 0
   %t3596 = load i32, ptr %s4
-  %t3597 = add i32 0, 256
+  %t3597 = add i32 0, 4096
   %t3598 = icmp slt i32 %t3596, %t3597
   %t3599 = zext i1 %t3598 to i32
   %t3600 = icmp ne i32 %t3599, 0
