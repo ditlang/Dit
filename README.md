@@ -17,7 +17,7 @@
 Dit is built for **micro-binaries, low-RAM servers/MCUs, and AI-agent-verified systems code**.
 
 - **Tiny binaries & RAM:** Standalone binaries compile to **14–35 KB** with **~0.4–2 MB** RSS and throughput competitive with Rust and Blood.
-- **Self-hosted & portable:** `compiler/ditc.dt` compiles itself to a byte-for-byte fixed point (`stage1.ll == stage2.ll`). `compiler/ditc.ll` targets Linux, Windows, macOS, Android, FreeBSD, and Wasm via `clang -O3`.
+- **Self-hosted & portable:** `compiler/ditc.dt` compiles itself to a byte-for-byte fixed point (`stage1.ll == stage2.ll`) with **8,192 functions (`f0..f8191`)**, **1 MiB initial source buffer**, and native `%`, `&`, `|`, `X` (`xor`), `j` (`shl`), `y` (`lshr`), `z` (`ashr`), `h` (`udiv`), `A` (`urem`), `a` (`ult`), `u` (`ugt`). `compiler/ditc.ll` targets Linux, Windows, macOS, Android, FreeBSD, and Wasm via `clang -O3`.
 - **Zero-C bootstrap & runtimes:** Pure macOS ARM64 compiler (`build/dit`, **93 KB**) and `kqueue` watcher (**17 KB**), plus Linux ARM64/x86_64 `epoll` assembly runtimes.
 - **Explicit safety & contracts:** Checked arithmetic (`+? -? *? /?`), move checking (`M`), RAII arena scopes (`k`), enforced effects (`@i`, `@f`, `@t`, `@n`, `@m`), `@total`/`@req`/`@ens` contracts, and FFI axiom auditing ([`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md)).
 
