@@ -4,7 +4,7 @@
 
 # Dit
 
-**Ultra-compact, AI-native systems programming language — bootstrapped in pure ARM64 Assembly and self-hosted in Dit.**
+**A tiny, fast systems programming language for low-memory apps and AI-assisted coding — targeting x86_64, ARM64, RISC-V, ARM Thumb, and WebAssembly.**
 
 [Docs & Playground](https://ditlang.github.io/) · [Quickstart](#quickstart) · [CLI](#cli) · [AI Tools](#ai-agent-tools) · [Benchmarks](#benchmarks) · [Docs Index](#documentation)
 
@@ -14,10 +14,10 @@
 
 ## Why Dit?
 
-Dit is built for **micro-binaries, low-RAM servers/MCUs, and AI-agent-verified systems code**.
+Dit is built for developers who want **small binaries, low memory use, and clear safety guarantees** — easy for both humans and AI coding agents to read and verify.
 
 - **Tiny binaries & RAM:** Standalone binaries compile to **14–35 KB** with **~0.4–2 MB** RSS and throughput competitive with Rust and Blood.
-- **Self-hosted & portable:** `compiler/ditc.dt` compiles itself to a byte-for-byte fixed point (`stage1.ll == stage2.ll`) with **8,192 functions (`f0..f8191`)**, **1 MiB initial source buffer**, and native `%`, `&`, `|`, `X` (`xor`), `j` (`shl`), `y` (`lshr`), `z` (`ashr`), `h` (`udiv`), `A` (`urem`), `a` (`ult`), `u` (`ugt`). `compiler/ditc.ll` targets Linux, Windows, macOS, Android, FreeBSD, and Wasm via `clang -O3`.
+- **Self-hosted & multi-platform:** Originally bootstrapped in ARM64 assembly, `ditc` now compiles itself cleanly (`stage1.ll == stage2.ll`) with support for up to **8,192 functions**, a **1 MiB source buffer**, and native bitwise/unsigned ops (`%`, `&`, `|`, `X`, `j`, `y`, `z`, `h`, `A`, `a`, `u`). Via LLVM IR (`clang -O3`), it runs on **Linux, macOS, Windows, Android, FreeBSD, and WebAssembly**.
 - **Zero-C bootstrap & runtimes:** Pure macOS ARM64 compiler (`build/dit`, **93 KB**) and `kqueue` watcher (**17 KB**), plus Linux ARM64/x86_64 `epoll` assembly runtimes.
 - **Explicit safety & contracts:** Checked arithmetic (`+? -? *? /?`), move checking (`M`), RAII arena scopes (`k`), enforced effects (`@i`, `@f`, `@t`, `@n`, `@m`), `@total`/`@req`/`@ens` contracts, and FFI axiom auditing ([`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md)).
 
